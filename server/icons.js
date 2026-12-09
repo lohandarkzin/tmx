@@ -11,7 +11,7 @@ const FONT = {
   X: ['10001', '10001', '01010', '00100', '01010', '10001', '10001'],
 };
 
-const BG = [0x25, 0x63, 0xeb]; // #2563eb
+const BG = [0x7c, 0x3a, 0xed]; // #7c3aed (roxo)
 const FG = [0xff, 0xff, 0xff];
 
 const CRC_TABLE = (() => {
@@ -85,8 +85,23 @@ function pngIcon(size) {
 
 const cache = {};
 function getIcon(size) {
-  if (!cache[size]) cache[size] = pngIcon(size);
+  if (!cache[size]) {
+    try {
+      const assets = require('./logo-assets.json');
+      const key = size === 192 ? 'icon192' : 'icon512';
+      if (assets[key]) cache[size] = Buffer.from(assets[key], 'base64');
+    } catch {}
+    if (!cache[size]) cache[size] = pngIcon(size); // fallback: ícone "TMX" gerado
+  }
   return cache[size];
 }
 
-module.exports = { getIcon };
+function getBanner() {
+  try {
+    const assets = require('./logo-assets.json');
+    if (assets.banner) return Buffer.from(assets.banner, 'base64');
+  } catch {}
+  return null;
+}
+
+module.exports = { getIcon, getBanner };

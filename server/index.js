@@ -8,7 +8,7 @@ const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const rateLimit = require('express-rate-limit');
 const { UPLOAD_DIR } = require('./db'); // schema + seed admin/canais
-const { getIcon } = require('./icons');
+const { getIcon, getBanner } = require('./icons');
 const { initSocket } = require('./socket');
 const { startScheduler } = require('./scheduler');
 
@@ -28,6 +28,14 @@ app.get('/icons/icon-:size.png', (req, res) => {
   res.type('image/png');
   res.set('Cache-Control', 'public, max-age=86400');
   res.send(getIcon(size));
+});
+// Logo do TMX (banner da tela de login)
+app.get('/logo.jpg', (req, res) => {
+  const banner = getBanner();
+  if (!banner) return res.status(404).send('Logo não encontrada');
+  res.type('image/jpeg');
+  res.set('Cache-Control', 'public, max-age=86400');
+  res.send(banner);
 });
 app.use(express.static(path.join(__dirname, '..', 'public')));
 

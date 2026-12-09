@@ -48,6 +48,11 @@ painel admin).
 
 ## Como usar
 
+- **Visual:** tema escuro com roxo (`#7c3aed`) em todo o aplicativo, e a logo
+  oficial do TMX na tela de login, na barra lateral e como ícone do app
+  instalado. Para trocar a logo, substitua `server/logo-assets.json`
+  (ícones 192/512 em base64 + banner) — o arquivo é texto, então entra no
+  deploy normal pelo GitHub.
 - **Cadastrar usuários:** tela de login → "Criar conta", ou Painel ADM →
   "Criar usuário" (o admin define nome, usuário, senha e papel).
 - **Criar canais:** Painel ADM → "Criar canal" (nome, descrição, privado ou
