@@ -55,6 +55,7 @@ async function openChat(type, id) {
 }
 function scrollBottom() { const m = $('#messages'); m.scrollTop = m.scrollHeight; }
 function addMessage(m, scroll = true) {
+  if (document.querySelector(`.msg[data-id="${m.id}"]`)) return;
   if (current && ((m.channel_id && !(current.type === 'channel' && current.id === m.channel_id)) || (m.dm_id && !(current.type === 'dm' && current.id === m.dm_id)))) {
     if (m.channel_id) unread['c' + m.channel_id] = (unread['c' + m.channel_id] || 0) + 1;
     if (m.dm_id) unread['d' + m.dm_id] = (unread['d' + m.dm_id] || 0) + 1;
@@ -76,7 +77,7 @@ function addMessage(m, scroll = true) {
     img += dlBtn;
   }
   const who = m.isIdentity
-    ? `<span class="identity-badge" style="background:${esc(m.identityColor || '#7c3aed')}">${esc(m.name || m.username)}</span>${me.role === 'admin' && m.realSenderName ? ` <small class="muted">(enviado por ${esc(m.realSenderName)})</small>` : ''}`
+    ? `<span class="identity-badge" style="background:${esc(m.identityColor || '#7c3aed')}">${esc(m.name || m.username)}</span>`
     : (current?.type === 'dm' && me.role !== 'admin' ? (m.user_id === me.id ? 'Você' : 'Conversa privada') : `<span style="color:${esc(m.color || '#fff')};font-weight:700">${esc(m.name || m.username)}</span>`);
   div.innerHTML = `<div class="meta">${who} <span class="time">${new Date(m.created_at).toLocaleString('pt-BR')}</span>${(me.role === 'admin' || m.user_id === me.id) ? `<span class="del" data-del="${m.id}">🗑️ excluir</span>` : ''}</div><div>${esc(m.content).replace(/@(\w+)/g, '<b>@$1</b>')}</div>${img}`;
   $('#messages').appendChild(div);
@@ -93,11 +94,28 @@ function addMessage(m, scroll = true) {
 }
 function connectSocket() {
   socket = io();
+  // Ao (re)conectar, entra de novo na conversa aberta — sem isso, depois de
+  // uma queda de rede o socket voltava sem estar na sala e nada mais chegava.
+  socket.on('connect', () => { if (current) socket.emit('join', current.type === 'channel' ? { channel_id: current.id } : { dm_id: current.id }); });
   socket.on('message', m => addMessage(m));
   socket.on('message_deleted', d => document.querySelector(`.msg[data-id="${d.id}"]`)?.remove());
   socket.on('presence', () => loadAll().catch(() => {}));
   socket.on('typing', t => { $('#typing').textContent = (current?.type === 'dm' && me.role !== 'admin') ? 'Conversa privada está digitando…' : t.username + ' está digitando…'; setTimeout(() => $('#typing').textContent = '', 2000); });
   setInterval(() => socket.emit('heartbeat'), 30000);
+  // Segurança: busca rápida a cada 5s pelas mensagens novas da conversa aberta,
+  // para elas aparecerem sozinhas mesmo se o socket cair ou falhar.
+  setInterval(pollNewMessages, 5000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pollNewMessages(); });
+}
+let pollBusy = false;
+async function pollNewMessages() {
+  if (!current || pollBusy || document.hidden) return;
+  pollBusy = true;
+  try {
+    const q = current.type === 'channel' ? `channel_id=${current.id}` : `dm_id=${current.id}`;
+    const { messages } = await api('/api/messages?' + q + '&limit=50');
+    messages.forEach(m => addMessage(m));
+  } catch {} finally { pollBusy = false; }
 }
 // PWA + notificações push — registra o service worker, instala o app e
 // assina o push (Web Push/VAPID). Nada quebra se o navegador não suportar.
