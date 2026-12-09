@@ -5,16 +5,19 @@ const { signToken, clearSession, requireAuth, COOKIE_OPTS } = require('../auth')
 const { sanitizeText, isValidUsername, isValidEmail, isValidPassword, publicUser, randomToken, sha256 } = require('../utils');
 const router = express.Router();
 
-// POST /api/auth/register
+// POST /api/auth/register — só nome, usuário e senha; e-mail é opcional
 router.post('/register', (req, res) => {
   const name = sanitizeText(req.body.name, 100);
   const username = sanitizeText(req.body.username, 30);
-  const email = sanitizeText(req.body.email, 120).toLowerCase();
+  const emailRaw = sanitizeText(req.body.email, 120).toLowerCase();
   const password = req.body.password;
-  if (!name || !isValidUsername(username) || !isValidEmail(email) || !isValidPassword(password))
-    return res.status(400).json({ error: 'Dados inválidos. Nome, usuário (3-30, letras/números/_), e-mail válido e senha com 6+ caracteres.' });
+  if (!name || !isValidUsername(username) || !isValidPassword(password))
+    return res.status(400).json({ error: 'Dados inválidos. Nome, usuário (3-30, letras/números/_) e senha com 6+ caracteres.' });
+  // Sem e-mail, guarda um endereço interno derivado do usuário (nunca exibido);
+  // a coluna email é NOT NULL UNIQUE, então o placeholder mantém a unicidade.
+  const email = emailRaw && isValidEmail(emailRaw) ? emailRaw : `${username}@tmx.local`;
   if (db.prepare('SELECT id FROM users WHERE username=? OR email=?').get(username, email))
-    return res.status(409).json({ error: 'Usuário ou e-mail já cadastrado' });
+    return res.status(409).json({ error: emailRaw ? 'Usuário ou e-mail já cadastrado' : 'Usuário já cadastrado' });
   const hash = bcrypt.hashSync(password, 10);
   const info = db.prepare('INSERT INTO users(name,username,email,password_hash,role) VALUES(?,?,?,?,?)').run(name, username, email, hash, 'user');
   const user = db.prepare('SELECT * FROM users WHERE id=?').get(info.lastInsertRowid);
@@ -65,7 +68,7 @@ router.post('/forgot', (req, res) => {
   const email = sanitizeText(req.body.email, 120).toLowerCase();
   const user = db.prepare('SELECT * FROM users WHERE email=?').get(email);
   // resposta genérica para não vazar existência, mas em ambiente local devolve token quando encontrado
-  if (!user) return res.json({ ok: true, message: 'Se o e-mail existir, um token foi gerado.' });
+  if (!user || user.email.endsWith('@tmx.local')) return res.json({ ok: true, message: 'Se o e-mail existir, um token foi gerado.' });
   const token = randomToken();
   const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   db.prepare('INSERT INTO password_resets(user_id,token_hash,expires_at) VALUES(?,?,?)').run(user.id, sha256(token), expires);

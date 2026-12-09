@@ -49,7 +49,7 @@ painel admin).
 ## Como usar
 
 - **Cadastrar usuários:** tela de login → "Criar conta", ou Painel ADM →
-  "Criar usuário" (o admin define nome, usuário, e-mail, senha e papel).
+  "Criar usuário" (o admin define nome, usuário, senha e papel).
 - **Criar canais:** Painel ADM → "Criar canal" (nome, descrição, privado ou
   público). Canais padrão no seed: Geral, Avisos, Conversas. Usuário comum
   não cria canais.

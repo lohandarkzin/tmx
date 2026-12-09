@@ -18,9 +18,10 @@ router.get('/dashboard', (req, res) => {
 });
 router.get('/users', (req, res) => res.json({ users: db.prepare('SELECT * FROM users ORDER BY id').all().map(publicUser) }));
 router.post('/users', (req, res) => {
-  const name = sanitizeText(req.body.name, 100), username = sanitizeText(req.body.username, 30), email = sanitizeText(req.body.email, 120).toLowerCase(), password = req.body.password, role = req.body.role === 'admin' ? 'admin' : 'user';
-  if (!name || !isValidUsername(username) || !isValidEmail(email) || !isValidPassword(password)) return res.status(400).json({ error: 'Dados inválidos' });
-  if (db.prepare('SELECT id FROM users WHERE username=? OR email=?').get(username, email)) return res.status(409).json({ error: 'Usuário ou e-mail já existe' });
+  const name = sanitizeText(req.body.name, 100), username = sanitizeText(req.body.username, 30), emailRaw = sanitizeText(req.body.email, 120).toLowerCase(), password = req.body.password, role = req.body.role === 'admin' ? 'admin' : 'user';
+  if (!name || !isValidUsername(username) || !isValidPassword(password)) return res.status(400).json({ error: 'Dados inválidos' });
+  const email = emailRaw && isValidEmail(emailRaw) ? emailRaw : `${username}@tmx.local`;
+  if (db.prepare('SELECT id FROM users WHERE username=? OR email=?').get(username, email)) return res.status(409).json({ error: emailRaw ? 'Usuário ou e-mail já existe' : 'Usuário já existe' });
   const info = db.prepare('INSERT INTO users(name,username,email,password_hash,role,allow_dm) VALUES(?,?,?,?,?,?)').run(name, username, email, bcrypt.hashSync(password, 10), role, req.body.allow_dm === false ? 0 : 1);
   for (const c of db.prepare('SELECT id FROM channels WHERE is_private=0').all()) db.prepare('INSERT OR IGNORE INTO channel_members(channel_id,user_id) VALUES(?,?)').run(c.id, info.lastInsertRowid);
   logAdmin(req.user.id, 'create_user', username);
