@@ -39,7 +39,6 @@ function renderSidebar() {
 function renderUsers() {
   $('#user-list').innerHTML = users.map(u => `<div>${u.online ? '🟢' : '⚫'} ${esc(u.name)} <small class="muted">@${esc(u.username)}${u.role === 'admin' ? ' • ADM' : ''}${!u.online && u.last_seen ? '<br>último acesso: ' + new Date(u.last_seen).toLocaleString('pt-BR') : ''}</small> <button data-dm="${u.id}" style="padding:2px 6px">DM</button></div>`).join('');
   document.querySelectorAll('[data-dm]').forEach(b => b.onclick = async () => { try { const { dm } = await api('/api/dms', { method: 'POST', body: JSON.stringify({ user_id: +b.dataset.dm }) }); await loadAll(); openChat('dm', dm.id); } catch (e) { alert(e.message); } });
-  $('#online-count').textContent = users.filter(u => u.online).length + ' online';
 }
 async function openChat(type, id) {
   current = { type, id };

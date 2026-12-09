@@ -14,7 +14,7 @@ async function openAdmin() {
     const media = await apiA('/api/admin/media');
     const s = settings.settings;
     el.innerHTML = `
-    <h3>Dashboard</h3><p>Usuários: <b>${dash.totalUsers}</b> • Online: <b>${dash.online}</b> • Mensagens: <b>${dash.totalMessages}</b> • Canais: <b>${dash.totalChannels}</b> • Agendadas pendentes: <b>${dash.pendingScheduled}</b></p>
+    <h3>Dashboard</h3><p>Usuários: <b>${dash.totalUsers}</b> • Mensagens: <b>${dash.totalMessages}</b> • Canais: <b>${dash.totalChannels}</b> • Agendadas pendentes: <b>${dash.pendingScheduled}</b></p>
     <h3>Nomes cadastrados (só admin)</h3>
     <p class="muted">Cadastre nomes para enviar mensagens como eles no chat e nas mensagens agendadas. Só administradores veem quem enviou de verdade.</p>
     <table><tr><th>Nome</th><th>Cor</th><th>Ações</th></tr>
