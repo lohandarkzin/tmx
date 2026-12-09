@@ -84,12 +84,15 @@ async function sendFcmToToken(token, payload) {
       const data = await r.json().catch(() => ({}));
       const err = data.error || {};
       const details = (err.details || []).map(d => d.reason || d.errorCode || '').join(',');
-      // Token inválido ou app desinstalado: remove do banco.
-      if (r.status === 404 || err.status === 'NOT_FOUND' || err.status === 'INVALID_ARGUMENT' || /UNREGISTERED|INVALID_REGISTRATION/.test(details)) {
+      const errText = (err.message || '') + ' ' + details;
+      // Token inválido ou app desinstalado: remove do banco. Só apaga quando
+      // o erro é do token (não apaga por erro da mensagem).
+      const tokenInvalid = r.status === 404 || err.status === 'NOT_FOUND' || /UNREGISTERED|INVALID_REGISTRATION/.test(errText) || (err.status === 'INVALID_ARGUMENT' && /registration token/i.test(err.message || ''));
+      if (tokenInvalid) {
         try { db.prepare('DELETE FROM fcm_tokens WHERE token=?').run(token); } catch {}
-        console.log('[TMX] Token FCM removido (inválido):', String(token).slice(0, 20) + '…');
+        console.log('[TMX] Token FCM removido (inválido):', String(token).slice(0, 20) + '…', '| FCM:', r.status, JSON.stringify(data).slice(0, 300));
       } else {
-        console.error('[TMX] Falha ao enviar FCM:', r.status, JSON.stringify(data).slice(0, 200));
+        console.error('[TMX] Falha ao enviar FCM:', r.status, JSON.stringify(data).slice(0, 300));
       }
       return false;
     }
