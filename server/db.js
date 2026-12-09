@@ -4,8 +4,12 @@ const path = require('path');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 
-const DATA_DIR = path.join(__dirname, '..', 'data');
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
+// Uploads podem viver dentro do volume de dados (Railway com 1 volume só):
+// defina UPLOADS_DIR=/app/data/uploads e monte o volume em /app/data.
+const UPLOAD_DIR = process.env.UPLOADS_DIR || path.join(__dirname, '..', 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 const DB_PATH = path.join(DATA_DIR, 'tmx.db');
 const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
@@ -153,4 +157,4 @@ function seedAdmin() {
 }
 const generatedAdminPassword = seedAdmin();
 
-module.exports = { db, setting, setSetting, logAdmin, generatedAdminPassword };
+module.exports = { db, setting, setSetting, logAdmin, generatedAdminPassword, DATA_DIR, UPLOAD_DIR };

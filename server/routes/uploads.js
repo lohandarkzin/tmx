@@ -4,8 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const { requireAuth } = require('../auth');
 const router = express.Router();
-const UPLOAD_DIR = path.join(__dirname, '..', '..', 'uploads');
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+const { UPLOAD_DIR } = require('../db');
 const ALLOWED = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' };
 const storage = multer.diskStorage({
   destination: UPLOAD_DIR,

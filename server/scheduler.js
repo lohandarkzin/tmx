@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const cron = require('node-cron');
-const { db, setting, setSetting } = require('./db');
+const { db, setting, setSetting, UPLOAD_DIR } = require('./db');
 const { publicMessage } = require('./utils');
 
 // Envia mensagens agendadas vencidas. Nunca envia 2x:
@@ -34,7 +34,7 @@ function runCleanup() {
   let imagePaths = [];
   if (deleteImages) imagePaths = db.prepare('SELECT image_path FROM messages WHERE created_at<? AND image_path IS NOT NULL').all(cutoff).map(r => r.image_path);
   const info = db.prepare('DELETE FROM messages WHERE created_at<?').run(cutoff);
-  for (const p of imagePaths) { try { fs.unlinkSync(path.join(__dirname, '..', p.replace(/^\//, ''))); } catch {} }
+  for (const p of imagePaths) { try { fs.unlinkSync(path.join(UPLOAD_DIR, path.basename(p))); } catch {} }
   setSetting('cleanup_last_run', new Date().toISOString());
   console.log(`[TMX] Limpeza: ${info.changes} mensagens anteriores a ${cutoff} removidas`);
   return { cleaned: info.changes, cutoff };

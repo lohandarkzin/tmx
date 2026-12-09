@@ -160,7 +160,10 @@ Em produção, coloque o TMX atrás de um reverse proxy (Nginx/Caddy) com
 HTTPS e certificado, defina `JWT_SECRET` e `ADMIN_PASSWORD` fortes via
 variáveis de ambiente e mantenha o `NODE_ENV=production` (o cookie passa
 a ser `Secure`). No Railway/Render, configure as mesmas variáveis e
-adicione volumes persistentes em `/app/data` e `/app/uploads`.
+adicione volumes persistentes em `/app/data` e `/app/uploads`. Se o plano
+só permitir 1 volume, monte-o em `/app/data` e defina a variável
+`UPLOADS_DIR=/app/data/uploads` — o banco e as imagens passam a viver
+no mesmo volume e nada se perde no redeploy.
 
 ### Backup
 
