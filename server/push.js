@@ -79,7 +79,7 @@ async function getFcmAccessToken() {
 async function validateFcmToken(token) {
   if (!fcm) return 'unknown';
   try {
-    const doCheck = (access) => fetch(`https://fcm.googleapis.com/v1/projects/${fcm.projectId}/messages`, {
+    const doCheck = (access) => fetch(`https://fcm.googleapis.com/v1/projects/${fcm.projectId}/messages:send`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + access },
       body: JSON.stringify({ validate_only: true, message: { token } }),
     });
@@ -98,7 +98,7 @@ async function validateFcmToken(token) {
 
 async function sendFcmToToken(token, payload) {
   try {
-    const doSend = (access) => fetch(`https://fcm.googleapis.com/v1/projects/${fcm.projectId}/messages`, {
+    const doSend = (access) => fetch(`https://fcm.googleapis.com/v1/projects/${fcm.projectId}/messages:send`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + access },
       body: JSON.stringify({ message: { token, notification: { title: payload.title, body: payload.body }, android: { priority: 'high' }, data: { tag: String(payload.tag || 'tmx'), url: String(payload.url || '/') } } }),
     });
