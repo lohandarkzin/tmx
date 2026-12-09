@@ -111,13 +111,22 @@ function urlBase64ToUint8Array(base64) {
   return out;
 }
 async function setupPush() {
-  if (!swRegistration || !('PushManager' in window)) return;
+  if (!swRegistration || !('PushManager' in window) || !('Notification' in window)) return;
   try {
     const st = await api('/api/push/status');
     if (!st.configured) { $('#pf-notif-msg').textContent = 'Notificações push não configuradas no servidor.'; return; }
     if (!st.enabled) return;
-    if (Notification.permission === 'default') return; // só ativa depois que o usuário permitir
-    if (Notification.permission === 'denied') { $('#pf-notif-msg').textContent = 'Notificações bloqueadas no navegador. Permita nas configurações do site.'; return; }
+    if (Notification.permission === 'default') {
+      // Pede a permissão ao entrar. Se o navegador não mostrar o pedido
+      // sem um toque do usuário, o botão "Ativar notificações" fica visível.
+      try { await Notification.requestPermission(); } catch {}
+    }
+    if (Notification.permission !== 'granted') {
+      const b = $('#notif-btn'); if (b) b.classList.remove('hidden');
+      if (Notification.permission === 'denied') $('#pf-notif-msg').textContent = 'Notificações bloqueadas no navegador. Permita nas configurações do site.';
+      return;
+    }
+    const b = $('#notif-btn'); if (b) b.classList.add('hidden');
     let sub = await swRegistration.pushManager.getSubscription();
     if (!sub) {
       const { publicKey } = await api('/api/push/vapid-key');
@@ -126,6 +135,12 @@ async function setupPush() {
     await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ subscription: sub }) });
   } catch (e) { console.warn('push:', e.message); }
 }
+$('#notif-btn').onclick = async () => {
+  try { await Notification.requestPermission(); } catch {}
+  await setupPush();
+  if (Notification.permission === 'granted') alert('Notificações ativadas neste aparelho.');
+  else alert('Permita as notificações no navegador para receber os avisos.');
+};
 async function setupPWA() {
   if (!('serviceWorker' in navigator)) return;
   try {
