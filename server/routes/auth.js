@@ -14,7 +14,10 @@ router.post('/register', (req, res) => {
 router.post('/login', (req, res) => {
   const login = sanitizeText(req.body.login || req.body.username || req.body.email, 120);
   const password = req.body.password || '';
-  const user = db.prepare('SELECT * FROM users WHERE username=? OR email=?').get(login, login.toLowerCase());
+  // Usuário sem diferenciar maiúsculas/minúsculas: tenta exato primeiro
+  // e, se não achar, busca sem diferenciar (a senha continua diferenciando).
+  let user = db.prepare('SELECT * FROM users WHERE username=? OR email=?').get(login, login.toLowerCase());
+  if (!user) user = db.prepare('SELECT * FROM users WHERE lower(username)=lower(?)').get(login);
   if (!user || !bcrypt.compareSync(password, user.password_hash))
     return res.status(401).json({ error: 'Usuário/e-mail ou senha incorretos' });
   if (user.blocked) return res.status(403).json({ error: 'Usuário bloqueado. Fale com o administrador.' });

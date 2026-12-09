@@ -107,7 +107,6 @@ function connectSocket() {
   socket.on('message', m => addMessage(m));
   socket.on('message_deleted', d => document.querySelector(`.msg[data-id="${d.id}"]`)?.remove());
   socket.on('presence', () => loadAll().catch(() => {}));
-  socket.on('typing', t => { $('#typing').textContent = (current?.type === 'dm' && me.role !== 'admin') ? 'Conversa privada está digitando…' : t.username + ' está digitando…'; setTimeout(() => $('#typing').textContent = '', 2000); });
   setInterval(() => socket.emit('heartbeat'), 30000);
   // Segurança: busca rápida a cada 5s pelas mensagens novas da conversa aberta,
   // para elas aparecerem sozinhas mesmo se o socket cair ou falhar.
@@ -346,7 +345,6 @@ $('#img-input').onchange = e => {
   rd.readAsDataURL(f);
 };
 $('#preview-cancel').onclick = () => { pendingImage = null; pendingGoogleItems = []; $('#preview').classList.add('hidden'); $('#preview-video').classList.add('hidden'); $('#preview-video').removeAttribute('src'); $('#img-input').value = ''; };
-$('#msg-input').addEventListener('input', () => { if (socket && current) socket.emit('typing', current.type === 'channel' ? { channel_id: current.id } : { dm_id: current.id }); });
 $('#composer').onsubmit = async e => {
   e.preventDefault(); if (!current) return alert('Escolha um canal ou conversa');
   const attachments = [];

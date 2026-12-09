@@ -28,10 +28,6 @@ function initSocket(server) {
       if (channel_id) socket.leave('channel:' + channel_id);
       if (dm_id) socket.leave('dm:' + dm_id);
     });
-    socket.on('typing', (data) => {
-      if (data.channel_id) socket.to('channel:' + data.channel_id).emit('typing', { userId: uid, username: socket.user.username, ...data });
-      if (data.dm_id) socket.to('dm:' + data.dm_id).emit('typing', { userId: uid, username: socket.user.username, ...data });
-    });
     socket.on('heartbeat', () => { db.prepare("UPDATE users SET last_seen=datetime('now') WHERE id=?").run(uid); });
     socket.on('away', () => { away.add(uid); });
     socket.on('back', () => { away.delete(uid); });

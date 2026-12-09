@@ -21,7 +21,7 @@ router.post('/users', (req, res) => {
   const name = sanitizeText(req.body.name, 100), username = sanitizeText(req.body.username, 30), emailRaw = sanitizeText(req.body.email, 120).toLowerCase(), password = req.body.password, role = req.body.role === 'admin' ? 'admin' : 'user';
   if (!name || !isValidUsername(username) || !isValidPassword(password)) return res.status(400).json({ error: 'Dados inválidos' });
   const email = emailRaw && isValidEmail(emailRaw) ? emailRaw : `${username}@tmx.local`;
-  if (db.prepare('SELECT id FROM users WHERE username=? OR email=?').get(username, email)) return res.status(409).json({ error: emailRaw ? 'Usuário ou e-mail já existe' : 'Usuário já existe' });
+  if (db.prepare('SELECT id FROM users WHERE lower(username)=lower(?) OR email=?').get(username, email)) return res.status(409).json({ error: emailRaw ? 'Usuário ou e-mail já existe' : 'Usuário já existe' });
   const info = db.prepare('INSERT INTO users(name,username,email,password_hash,role,allow_dm) VALUES(?,?,?,?,?,?)').run(name, username, email, bcrypt.hashSync(password, 10), role, req.body.allow_dm === false ? 0 : 1);
   const color = isValidColor(req.body.color) ? req.body.color : USER_COLORS[(info.lastInsertRowid - 1) % USER_COLORS.length];
   db.prepare('UPDATE users SET color=? WHERE id=?').run(color, info.lastInsertRowid);
@@ -33,7 +33,10 @@ router.put('/users/:id', (req, res) => {
   const u = db.prepare('SELECT * FROM users WHERE id=?').get(req.params.id);
   if (!u) return res.status(404).json({ error: 'Usuário não encontrado' });
   if (req.body.name) db.prepare('UPDATE users SET name=? WHERE id=?').run(sanitizeText(req.body.name, 100), u.id);
-  if (req.body.username && isValidUsername(req.body.username)) db.prepare('UPDATE users SET username=? WHERE id=?').run(req.body.username, u.id);
+  if (req.body.username && isValidUsername(req.body.username)) {
+    const clash = db.prepare('SELECT id FROM users WHERE lower(username)=lower(?) AND id!=?').get(req.body.username, u.id);
+    if (!clash) db.prepare('UPDATE users SET username=? WHERE id=?').run(req.body.username, u.id);
+  }
   if (req.body.color && isValidColor(req.body.color)) db.prepare('UPDATE users SET color=? WHERE id=?').run(req.body.color, u.id);
   if (req.body.role === 'admin' || req.body.role === 'user') db.prepare('UPDATE users SET role=? WHERE id=?').run(req.body.role, u.id);
   if (req.body.allow_dm !== undefined) db.prepare('UPDATE users SET allow_dm=? WHERE id=?').run(req.body.allow_dm ? 1 : 0, u.id);
