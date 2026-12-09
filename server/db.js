@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS messages(
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   deleted_at TEXT,
   edited_at TEXT,
+  reply_to INTEGER REFERENCES messages(id) ON DELETE SET NULL,
   CHECK((channel_id IS NOT NULL AND dm_id IS NULL) OR (channel_id IS NULL AND dm_id IS NOT NULL))
 );
 CREATE TABLE IF NOT EXISTS scheduled_messages(
@@ -157,6 +158,7 @@ addColumn('messages', 'identity_id', 'INTEGER REFERENCES identities(id) ON DELET
 addColumn('messages', 'identity_name', 'TEXT');
 addColumn('messages', 'identity_color', 'TEXT');
 addColumn('messages', 'media_type', 'TEXT');
+addColumn('messages', 'reply_to', 'INTEGER REFERENCES messages(id) ON DELETE SET NULL');
 addColumn('scheduled_messages', 'identity_id', 'INTEGER REFERENCES identities(id) ON DELETE SET NULL');
 addColumn('scheduled_messages', 'identity_name', 'TEXT');
 addColumn('scheduled_messages', 'identity_color', 'TEXT');

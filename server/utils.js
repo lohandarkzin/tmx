@@ -59,6 +59,36 @@ function publicMessage(m, viewer) {
   };
   // O remetente real só é revelado para quem lê sendo admin.
   if (isIdentity && viewer && viewer.role === 'admin') out.realSenderName = m.name;
+  // Resposta a outra mensagem: inclui um resumo da original para a citação.
+  // Sem o caminho da mídia (a citação é só texto) e sem vazar o conteúdo
+  // de uma mídia de visualização única.
+  if (m.reply_to) {
+    // require preguiçoso: db.js carrega utils.js na inicialização, então
+    // importar no topo criaria dependência circular (db indefinido aqui).
+    const { db } = require('./db');
+    const orig = db.prepare('SELECT m.*, u.username, u.name, u.avatar, u.color FROM messages m JOIN users u ON u.id=m.user_id WHERE m.id=?').get(m.reply_to);
+    if (!orig || orig.deleted_at) {
+      out.reply_to = { id: m.reply_to, deleted: true };
+    } else {
+      const origIsId = !!(orig.identity_id || orig.identity_name);
+      const r = {
+        id: orig.id,
+        name: origIsId ? (orig.identity_name || orig.name) : orig.name,
+        username: origIsId ? (orig.identity_name || orig.username) : orig.username,
+        content: (orig.content || '').slice(0, 120),
+        media_type: orig.media_type || (orig.image_path ? (/\.(mp4|webm|mov)$/i.test(orig.image_path) ? 'video' : 'image') : null),
+        image_view_once: !!orig.image_view_once,
+        color: userColorFor({ id: orig.user_id, color: orig.color }),
+      };
+      // Em DM, a citação também esconde o nome real do usuário comum.
+      if (m.dm_id && viewer && viewer.role !== 'admin' && !origIsId) {
+        r.name = orig.user_id === viewer.id ? 'Você' : 'Conversa privada';
+        r.username = orig.user_id === viewer.id ? viewer.username : 'conversa-privada';
+        r.color = orig.user_id === viewer.id ? userColorFor(viewer) : '#a89ec7';
+      }
+      out.reply_to = r;
+    }
+  }
   return maskDmMessage(out, viewer);
 }
 // Em conversa privada, só o admin vê o nome real: para o usuário comum,

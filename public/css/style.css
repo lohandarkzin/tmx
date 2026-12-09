@@ -17,6 +17,13 @@ input,select,textarea{background:var(--bg2);color:var(--text);border:1px solid v
 #mention-list div{padding:10px 14px;cursor:pointer;display:flex;align-items:center;gap:8px}
 #mention-list div:hover,#mention-list div.sel{background:var(--msg)}
 #mention-list .m-tag{font-size:11px;color:var(--muted);margin-left:auto}
+.quote{border-left:3px solid var(--accent);background:rgba(124,58,237,.15);padding:6px 10px;border-radius:6px;font-size:13px;margin-bottom:6px;cursor:pointer;opacity:.9}
+.quote b{color:var(--accent2)}
+.reply-btn{cursor:pointer;font-size:12px;margin-left:8px;opacity:.8}
+.reply-btn:hover{opacity:1}
+#reply-bar{background:var(--card);border-top:1px solid var(--border);padding:10px 14px;display:flex;align-items:center;gap:8px;font-size:14px}
+#reply-bar .rb-text{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#reply-bar button{flex:0 0 auto;background:var(--msg);color:var(--text);padding:4px 10px}
 .avatar-circle{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;color:#fff;font-weight:700;font-size:13px;vertical-align:middle}
 #users-panel{width:220px;border-left:1px solid var(--border);padding:14px;overflow-y:auto;background:var(--bg2)}
 .dot{font-size:12px}.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:10;padding:12px}.modal-card{background:var(--card);padding:20px;border-radius:14px;width:100%;max-width:480px;max-height:90vh;overflow:auto}.modal-card.wide{max-width:900px}

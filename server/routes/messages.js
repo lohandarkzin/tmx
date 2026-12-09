@@ -47,7 +47,16 @@ router.post('/', requireAuth, (req, res) => {
     if (!dm || (dm.user1_id !== req.user.id && dm.user2_id !== req.user.id)) return res.status(403).json({ error: 'Sem acesso a esta conversa' });
     dm_id = dm.id;
   } else return res.status(400).json({ error: 'Informe channel_id ou dm_id' });
-  const info = db.prepare('INSERT INTO messages(channel_id,dm_id,user_id,content,image_path,image_view_once,identity_id,identity_name,identity_color,media_type) VALUES(?,?,?,?,?,?,?,?,?,?)').run(channel_id, dm_id, req.user.id, content, image_path, image_view_once, identity.identity_id, identity.identity_name, identity.identity_color, media_type);
+  // Responder a uma mensagem: só vale para a mesma conversa, e a original
+  // precisa existir e não ter sido apagada.
+  let reply_to = null;
+  if (req.body.reply_to) {
+    const orig = db.prepare('SELECT * FROM messages WHERE id=? AND deleted_at IS NULL').get(req.body.reply_to);
+    if (!orig) return res.status(400).json({ error: 'Mensagem original não encontrada' });
+    if ((channel_id && orig.channel_id !== channel_id) || (dm_id && orig.dm_id !== dm_id)) return res.status(400).json({ error: 'Só é possível responder a uma mensagem da mesma conversa' });
+    reply_to = orig.id;
+  }
+  const info = db.prepare('INSERT INTO messages(channel_id,dm_id,user_id,content,image_path,image_view_once,identity_id,identity_name,identity_color,media_type,reply_to) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(channel_id, dm_id, req.user.id, content, image_path, image_view_once, identity.identity_id, identity.identity_name, identity.identity_color, media_type, reply_to);
   if (identity.identity_id) logAdmin(req.user.id, 'send_as_identity', `${identity.identity_name} (msg ${info.lastInsertRowid})`);
   const msg = db.prepare(`${MSG_SQL} AND m.id=?`).get(info.lastInsertRowid);
   const pub = publicMessage(msg, req.user);

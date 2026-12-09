@@ -86,8 +86,10 @@ function addMessage(m, scroll = true) {
   const who = m.isIdentity
     ? `<span class="identity-badge" style="background:${esc(m.identityColor || '#7c3aed')}">${esc(m.name || m.username)}</span>`
     : (current?.type === 'dm' && me.role !== 'admin' ? (m.user_id === me.id ? 'Você' : 'Conversa privada') : `<span style="color:${esc(m.color || '#fff')};font-weight:700">${esc(m.name || m.username)}</span>`);
-  div.innerHTML = `<div class="meta">${who} <span class="time">${new Date(m.created_at).toLocaleString('pt-BR')}</span>${(me.role === 'admin' || m.user_id === me.id) ? `<span class="del" data-del="${m.id}">🗑️ excluir</span>` : ''}</div><div>${esc(m.content).replace(/@(\w+)/g, '<b>@$1</b>')}</div>${img}`;
+  div.innerHTML = `<div class="meta">${who} <span class="time">${new Date(m.created_at).toLocaleString('pt-BR')}</span><span class="reply-btn" data-reply="${m.id}">↩️ Responder</span>${(me.role === 'admin' || m.user_id === me.id) ? `<span class="del" data-del="${m.id}">🗑️ excluir</span>` : ''}</div>${replyQuoteHtml(m)}<div>${esc(m.content).replace(/@(\w+)/g, '<b>@$1</b>')}</div>${img}`;
   $('#messages').appendChild(div);
+  div.querySelector('[data-reply]')?.addEventListener('click', () => startReply(m));
+  div.querySelector('.quote')?.addEventListener('click', () => { const orig = m.reply_to && document.querySelector(`.msg[data-id="${m.reply_to.id}"]`); if (orig) orig.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
   div.querySelector('[data-del]')?.addEventListener('click', async () => { if (confirm('Excluir esta mensagem?')) { try { await api('/api/messages/' + m.id, { method: 'DELETE' }); div.remove(); } catch (e) { alert(e.message); } } });
   div.querySelector('[data-viewonce]')?.addEventListener('click', async (e) => {
     try {
@@ -398,6 +400,30 @@ $('#msg-input').addEventListener('keydown', e => {
 document.addEventListener('click', e => {
   if (!e.target.closest('#mention-list') && e.target.id !== 'msg-input') $('#mention-list').classList.add('hidden');
 });
+// Responder a mensagem: mostra a barra acima do campo e envia com reply_to.
+let replyingTo = null;
+function replySnippet(r) {
+  if (!r) return '';
+  if (r.deleted) return 'Mensagem apagada';
+  if (r.image_view_once && !r.content) return 'Mídia de visualização única';
+  if (r.content) return r.content.length > 80 ? r.content.slice(0, 80) + '…' : r.content;
+  if (r.media_type === 'video') return '🎬 Vídeo';
+  if (r.media_type === 'image') return '📷 Foto';
+  return 'Mensagem';
+}
+function replyQuoteHtml(m) {
+  const r = m.reply_to; if (!r) return '';
+  return `<div class="quote" data-quote="${r.id}">↩ <b>${esc(r.name || 'TMX')}</b> ${esc(replySnippet(r))}</div>`;
+}
+function startReply(m) {
+  replyingTo = { id: m.id, name: m.name, content: m.content, media_type: m.media_type, image_view_once: m.image_view_once };
+  const bar = $('#reply-bar');
+  bar.innerHTML = `<span class="rb-text">↩️ Respondendo a <b>${esc(m.name || m.username)}</b>: ${esc(replySnippet(replyingTo))}</span><button type="button" id="reply-cancel">✕</button>`;
+  bar.classList.remove('hidden');
+  $('#reply-cancel').onclick = cancelReply;
+  $('#msg-input').focus();
+}
+function cancelReply() { replyingTo = null; $('#reply-bar').classList.add('hidden'); }
 $('#composer').onsubmit = async e => {
   e.preventDefault(); if (!current) return alert('Escolha um canal ou conversa');
   const attachments = [];
@@ -409,13 +435,13 @@ $('#composer').onsubmit = async e => {
   const dest = current.type === 'channel' ? { channel_id: current.id } : { dm_id: current.id };
   try {
     if (attachments.length === 0) {
-      await api('/api/messages', { method: 'POST', body: JSON.stringify({ ...dest, content, image_view_once: $('#view-once-check').checked, ...(identityId ? { identityId } : {}) }) });
+      await api('/api/messages', { method: 'POST', body: JSON.stringify({ ...dest, content, image_view_once: $('#view-once-check').checked, ...(identityId ? { identityId } : {}), ...(replyingTo ? { reply_to: replyingTo.id } : {}) }) });
     } else {
       for (let i = 0; i < attachments.length; i++) {
-        await api('/api/messages', { method: 'POST', body: JSON.stringify({ ...dest, content: i === 0 ? content : '', image_path: attachments[i].path, media_type: attachments[i].media_type, image_view_once: $('#view-once-check').checked, ...(identityId ? { identityId } : {}) }) });
+        await api('/api/messages', { method: 'POST', body: JSON.stringify({ ...dest, content: i === 0 ? content : '', image_path: attachments[i].path, media_type: attachments[i].media_type, image_view_once: $('#view-once-check').checked, ...(identityId ? { identityId } : {}), ...(replyingTo ? { reply_to: replyingTo.id } : {}) }) });
       }
     }
-    $('#msg-input').value = ''; $('#view-once-check').checked = false; $('#mention-list').classList.add('hidden');
+    $('#msg-input').value = ''; $('#view-once-check').checked = false; $('#mention-list').classList.add('hidden'); cancelReply();
   } catch (err) { alert(err.message); }
 };
 $('#search-btn').onclick = async () => { const q = $('#search-input').value; if (!q) return; const r = await api('/api/search?q=' + encodeURIComponent(q)); $('#search-results').innerHTML = `<b>Usuários:</b> ${r.users.map(u => esc(u.name)).join(', ') || '—'}<br><b>Canais:</b> ${r.channels.map(c => esc(c.name)).join(', ') || '—'}<br><b>Mensagens:</b> ${r.messages.map(m => esc(m.content.slice(0, 60))).join('<br>') || '—'}`; };
