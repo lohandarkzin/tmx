@@ -2,7 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const { db, setting, setSetting, logAdmin } = require('../db');
 const { requireAuth, requireAdmin } = require('../auth');
-const { sanitizeText, isValidUsername, isValidEmail, isValidPassword, publicUser } = require('../utils');
+const { sanitizeText, isValidUsername, isValidEmail, isValidPassword, toISO, publicUser } = require('../utils');
 const router = express.Router();
 router.use(requireAuth, requireAdmin);
 
@@ -12,8 +12,8 @@ router.get('/dashboard', (req, res) => {
   const totalChannels = db.prepare('SELECT COUNT(*) c FROM channels').get().c;
   const pendingScheduled = db.prepare("SELECT COUNT(*) c FROM scheduled_messages WHERE status='pending'").get().c;
   const online = (global.__tmxOnline || new Set()).size;
-  const recent = db.prepare(`SELECT m.id,m.content,m.created_at,u.username,u.name FROM messages m JOIN users u ON u.id=m.user_id WHERE m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 10`).all();
-  const logs = db.prepare('SELECT * FROM admin_logs ORDER BY id DESC LIMIT 20').all();
+  const recent = db.prepare(`SELECT m.id,m.content,m.created_at,u.username,u.name FROM messages m JOIN users u ON u.id=m.user_id WHERE m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 10`).all().map(r => ({ ...r, created_at: toISO(r.created_at) }));
+  const logs = db.prepare('SELECT * FROM admin_logs ORDER BY id DESC LIMIT 20').all().map(l => ({ ...l, created_at: toISO(l.created_at) }));
   res.json({ totalUsers, totalMessages, totalChannels, pendingScheduled, online, recent, logs });
 });
 router.get('/users', (req, res) => res.json({ users: db.prepare('SELECT * FROM users ORDER BY id').all().map(publicUser) }));
@@ -91,12 +91,12 @@ router.get('/media', (req, res) => {
     id: r.id, image_path: r.image_path,
     media_type: r.media_type || (/\.(mp4|webm|mov)$/i.test(r.image_path || '') ? 'video' : 'image'),
     filename: (r.image_path || '').split('/').pop(),
-    created_at: r.created_at, channel_id: r.channel_id, dm_id: r.dm_id,
+    created_at: toISO(r.created_at), channel_id: r.channel_id, dm_id: r.dm_id,
     sender: r.identity_name || r.name, channel_name: r.channel_name || null,
   })) });
 });
 router.get('/logs', (req, res) => {
   const limit = Math.min(parseInt(req.query.limit || '100', 10) || 100, 500);
-  res.json({ logs: db.prepare('SELECT l.*, u.username FROM admin_logs l LEFT JOIN users u ON u.id=l.user_id ORDER BY l.id DESC LIMIT ?').all(limit) });
+  res.json({ logs: db.prepare('SELECT l.*, u.username FROM admin_logs l LEFT JOIN users u ON u.id=l.user_id ORDER BY l.id DESC LIMIT ?').all(limit).map(l => ({ ...l, created_at: toISO(l.created_at) })) });
 });
 module.exports = router;

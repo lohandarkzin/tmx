@@ -9,9 +9,18 @@ function sanitizeText(s, max = 5000) {
 function isValidUsername(u) { return /^[a-zA-Z0-9_.-]{3,30}$/.test(u || ''); }
 function isValidEmail(e) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e || ''); }
 function isValidPassword(p) { return typeof p === 'string' && p.length >= 6; }
+// O banco guarda datas em UTC como "AAAA-MM-DD HH:MM:SS" (datetime('now')).
+// O navegador interpreta esse formato como hora LOCAL, o que adiantava o
+// horário em 3h no Brasil. Convertendo para ISO com "Z", o navegador mostra
+// a hora certa no fuso do aparelho.
+function toISO(v) {
+  if (!v) return v;
+  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(v)) return v.replace(' ', 'T') + 'Z';
+  return v;
+}
 function publicUser(u) {
   if (!u) return null;
-  return { id: u.id, name: u.name, username: u.username, email: (u.email && !u.email.endsWith('@tmx.local')) ? u.email : null, avatar: u.avatar || null, role: u.role, blocked: !!u.blocked, allow_dm: !!u.allow_dm, created_at: u.created_at, last_seen: u.last_seen, theme: u.theme, must_change_password: !!u.must_change_password, notification_push: u.notification_push !== 0 };
+  return { id: u.id, name: u.name, username: u.username, email: (u.email && !u.email.endsWith('@tmx.local')) ? u.email : null, avatar: u.avatar || null, role: u.role, blocked: !!u.blocked, allow_dm: !!u.allow_dm, created_at: toISO(u.created_at), last_seen: toISO(u.last_seen), theme: u.theme, must_change_password: !!u.must_change_password, notification_push: u.notification_push !== 0 };
 }
 function publicMessage(m, viewer) {
   if (!m) return null;
@@ -25,8 +34,8 @@ function publicMessage(m, viewer) {
     name: displayName, avatar: m.avatar, content: m.content,
     image_path: m.image_path,
     media_type: m.media_type || (m.image_path ? (/\.(mp4|webm|mov)$/i.test(m.image_path) ? 'video' : 'image') : null),
-    image_view_once: !!m.image_view_once, viewed_by: viewedBy, viewed_at: m.viewed_at,
-    created_at: m.created_at, edited_at: m.edited_at, deleted_at: m.deleted_at,
+    image_view_once: !!m.image_view_once, viewed_by: viewedBy, viewed_at: toISO(m.viewed_at),
+    created_at: toISO(m.created_at), edited_at: toISO(m.edited_at), deleted_at: toISO(m.deleted_at),
     isIdentity, identityName: m.identity_name || null, identityColor: m.identity_color || null,
   };
   // O remetente real só é revelado para quem lê sendo admin.
@@ -35,4 +44,4 @@ function publicMessage(m, viewer) {
 }
 function randomToken() { return crypto.randomBytes(32).toString('hex'); }
 function sha256(s) { return crypto.createHash('sha256').update(s).digest('hex'); }
-module.exports = { escapeHtml, sanitizeText, isValidUsername, isValidEmail, isValidPassword, publicUser, publicMessage, randomToken, sha256 };
+module.exports = { escapeHtml, sanitizeText, isValidUsername, isValidEmail, isValidPassword, toISO, publicUser, publicMessage, randomToken, sha256 };

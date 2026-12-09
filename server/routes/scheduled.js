@@ -1,13 +1,13 @@
 const express = require('express');
 const { db, logAdmin } = require('../db');
 const { requireAuth, requireAdmin } = require('../auth');
-const { sanitizeText } = require('../utils');
+const { sanitizeText, toISO } = require('../utils');
 const { resolveIdentityForSend } = require('../identity');
 const router = express.Router();
 router.use(requireAuth, requireAdmin);
 router.get('/', (req, res) => {
   const rows = db.prepare(`SELECT s.*, c.name channel_name, u.username recipient_username, i.name identity_display_name FROM scheduled_messages s LEFT JOIN channels c ON c.id=s.channel_id LEFT JOIN users u ON u.id=s.recipient_id LEFT JOIN identities i ON i.id=s.identity_id ORDER BY s.send_at ASC`).all();
-  res.json({ scheduled: rows.map(r => ({ ...r, time_left_ms: Math.max(0, new Date(r.send_at).getTime() - Date.now()) })) });
+  res.json({ scheduled: rows.map(r => ({ ...r, created_at: toISO(r.created_at), time_left_ms: Math.max(0, new Date(r.send_at).getTime() - Date.now()) })) });
 });
 router.post('/', (req, res) => {
   const content = sanitizeText(req.body.content, 5000);

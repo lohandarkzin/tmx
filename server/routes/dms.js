@@ -1,7 +1,7 @@
 const express = require('express');
 const { db, setting } = require('../db');
 const { requireAuth } = require('../auth');
-const { publicUser } = require('../utils');
+const { publicUser, toISO } = require('../utils');
 const router = express.Router();
 function pair(a, b) { return a < b ? [a, b] : [b, a]; }
 router.get('/', requireAuth, (req, res) => {
@@ -10,7 +10,7 @@ router.get('/', requireAuth, (req, res) => {
     const otherId = d.user1_id === req.user.id ? d.user2_id : d.user1_id;
     const other = db.prepare('SELECT * FROM users WHERE id=?').get(otherId);
     const last = db.prepare('SELECT content, created_at FROM messages WHERE dm_id=? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1').get(d.id);
-    return { id: d.id, other: publicUser(other), last_message: last?.content || '', last_at: last?.created_at || d.created_at };
+    return { id: d.id, other: publicUser(other), last_message: last?.content || '', last_at: toISO(last?.created_at || d.created_at) };
   });
   res.json({ dms: list });
 });
