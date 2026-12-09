@@ -199,6 +199,7 @@ function isApk() {
 function showFcmButton() { ['#notif-btn', '#fcm-banner-btn'].forEach(s => { const b = $(s); if (b) b.classList.remove('hidden'); }); }
 function hideFcmButton() { ['#notif-btn', '#fcm-banner-btn'].forEach(s => { const b = $(s); if (b) b.classList.add('hidden'); }); }
 let fcmTokenSent = null;
+let fcmRejected = null; // motivo da recusa do token pelo servidor (mostrado ao tocar no botão)
 async function setupFcmPush() {
   if (!isApk()) return;
   try {
@@ -218,7 +219,7 @@ async function setupFcmPush() {
           fcmTokenSent = t.value;
           hideFcmButton();
         }
-      } catch (e) { console.warn('fcm-token:', e.message); }
+      } catch (e) { console.warn('fcm-token:', e.message); fcmRejected = e.message; showFcmButton(); }
     });
     PushNotifications.addListener('registrationError', (e) => { console.warn('fcm registration:', e && e.error); showFcmButton(); });
     // App em primeiro plano: a notificação chega por aqui, então atualiza
@@ -248,6 +249,7 @@ async function activateFcmPush() {
     // Espera o token chegar ao servidor (o evento "registration" envia).
     for (let i = 0; i < 15; i++) {
       await new Promise(r => setTimeout(r, 1000));
+      if (fcmRejected) { const msg = fcmRejected; fcmRejected = null; alert(msg); return; }
       try {
         const st = await api('/api/push/status');
         if (st.fcmRegistered) { hideFcmButton(); alert('Notificações ativadas neste aparelho.'); return; }

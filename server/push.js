@@ -72,6 +72,30 @@ async function getFcmAccessToken() {
   return fcmAccessToken;
 }
 
+// Valida um token FCM sem enviar nada (validate_only): o Firebase
+// confirma se o token existe para o projeto, sem entregar mensagem.
+// Retorna 'ok' (token reconhecido), 'invalid' (token não existe — 404)
+// ou 'unknown' (não deu para validar: rede, 5xx ou erro de auth).
+async function validateFcmToken(token) {
+  if (!fcm) return 'unknown';
+  try {
+    const doCheck = (access) => fetch(`https://fcm.googleapis.com/v1/projects/${fcm.projectId}/messages`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + access },
+      body: JSON.stringify({ validate_only: true, message: { token } }),
+    });
+    let r = await doCheck(await getFcmAccessToken());
+    if (r.status === 401) { fcmAccessToken = null; r = await doCheck(await getFcmAccessToken()); }
+    if (r.ok) return 'ok';
+    if (r.status === 404) return 'invalid';
+    const data = await r.json().catch(() => ({}));
+    console.log('[TMX] Validação do token FCM retornou', r.status, JSON.stringify(data).slice(0, 300));
+    return 'unknown';
+  } catch (e) {
+    console.log('[TMX] Não foi possível validar o token FCM:', e.message);
+    return 'unknown';
+  }
+}
+
 async function sendFcmToToken(token, payload) {
   try {
     const doSend = (access) => fetch(`https://fcm.googleapis.com/v1/projects/${fcm.projectId}/messages`, {
@@ -209,4 +233,4 @@ async function notifyNewMessage(pub) {
   }
 }
 
-module.exports = { isPushConfigured, vapidPublicKey, isFcmConfigured, sendPushToUser, sendFcmToUser, notifyNewMessage };
+module.exports = { isPushConfigured, vapidPublicKey, isFcmConfigured, validateFcmToken, sendPushToUser, sendFcmToUser, notifyNewMessage };

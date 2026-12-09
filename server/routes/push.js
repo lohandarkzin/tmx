@@ -46,13 +46,22 @@ router.post('/unsubscribe', requireAuth, (req, res) => {
 // logado (um token por aparelho; o mesmo token muda de dono se o usuário
 // trocar de conta). O FCM não precisa estar configurado no servidor para
 // guardar o token: o envio só acontece quando houver credencial.
-router.post('/fcm-token', requireAuth, (req, res) => {
+router.post('/fcm-token', requireAuth, async (req, res) => {
   const token = typeof req.body.token === 'string' ? req.body.token.trim() : '';
   if (!token || token.length < 10 || token.length > 4096) {
     return res.status(400).json({ error: 'Token FCM inválido' });
   }
+  // Valida o token no Firebase antes de guardar: se o Firebase não
+  // reconhece o token, o botão ficaria sumindo e voltando a cada
+  // mensagem. Melhor recusar na hora e avisar o motivo.
+  const { validateFcmToken } = require('../push');
+  const check = await validateFcmToken(token);
+  console.log('[TMX] Token FCM recebido (tamanho', token.length + '), validação:', check);
+  if (check === 'invalid') {
+    return res.status(400).json({ error: 'O Firebase não reconheceu este aparelho. Limpe os dados do aplicativo (Configurações → Apps → TMX → Armazenamento → Limpar dados), entre de novo e toque no botão.' });
+  }
   db.prepare('INSERT INTO fcm_tokens(user_id,token) VALUES(?,?) ON CONFLICT(token) DO UPDATE SET user_id=excluded.user_id').run(req.user.id, token);
-  res.json({ ok: true });
+  res.json({ ok: true, validated: check === 'ok' });
 });
 
 // POST /api/push/fcm-token/remove — remove o token FCM (logout/desinstalar)
