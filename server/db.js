@@ -189,7 +189,7 @@ function logAdmin(userId, action, details = '') {
   try { db.prepare('INSERT INTO admin_logs(user_id,action,details) VALUES(?,?,?)').run(userId, action, details); } catch (e) { console.error('logAdmin', e.message); }
 }
 // defaults
-for (const [k, v] of [['allow_dm','1'],['allow_user_delete_message','1'],['cleanup_enabled','1'],['cleanup_retention_days','30'],['cleanup_delete_images','0'],['cleanup_last_run','']]) {
+for (const [k, v] of [['allow_dm','1'],['allow_user_delete_message','1'],['cleanup_enabled','1'],['cleanup_retention_days','30'],['cleanup_delete_images','0'],['cleanup_delete_all_daily','1'],['cleanup_last_run','']]) {
   if (setting(k, null) === null) setSetting(k, v);
 }
 // seed channels

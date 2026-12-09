@@ -70,9 +70,9 @@ router.post('/users/:id/reset-password', (req, res) => {
   logAdmin(req.user.id, 'reset_password', u.username);
   res.json({ ok: true });
 });
-router.get('/settings', (req, res) => res.json({ settings: { allow_dm: setting('allow_dm', '1'), allow_user_delete_message: setting('allow_user_delete_message', '1'), cleanup_enabled: setting('cleanup_enabled', '1'), cleanup_retention_days: setting('cleanup_retention_days', '30'), cleanup_delete_images: setting('cleanup_delete_images', '0'), cleanup_last_run: setting('cleanup_last_run', '') } }));
+router.get('/settings', (req, res) => res.json({ settings: { allow_dm: setting('allow_dm', '1'), allow_user_delete_message: setting('allow_user_delete_message', '1'), cleanup_enabled: setting('cleanup_enabled', '1'), cleanup_retention_days: setting('cleanup_retention_days', '30'), cleanup_delete_images: setting('cleanup_delete_images', '0'), cleanup_delete_all_daily: setting('cleanup_delete_all_daily', '1'), cleanup_last_run: setting('cleanup_last_run', '') } }));
 router.put('/settings', (req, res) => {
-  for (const k of ['allow_dm', 'allow_user_delete_message', 'cleanup_enabled', 'cleanup_delete_images']) if (req.body[k] !== undefined) setSetting(k, req.body[k] ? '1' : '0');
+  for (const k of ['allow_dm', 'allow_user_delete_message', 'cleanup_enabled', 'cleanup_delete_images', 'cleanup_delete_all_daily']) if (req.body[k] !== undefined) setSetting(k, req.body[k] ? '1' : '0');
   if (req.body.cleanup_retention_days !== undefined) { const d = parseInt(req.body.cleanup_retention_days, 10); if (d >= 1 && d <= 365) setSetting('cleanup_retention_days', String(d)); }
   logAdmin(req.user.id, 'update_settings', JSON.stringify(req.body));
   res.json({ ok: true });

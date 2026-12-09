@@ -39,8 +39,9 @@ async function openAdmin() {
     <h3>Configurações</h3>
     <label><input type="checkbox" id="set-dm" ${s.allow_dm === '1' ? 'checked' : ''}> Permitir DM entre usuários</label><br>
     <label><input type="checkbox" id="set-del" ${s.allow_user_delete_message === '1' ? 'checked' : ''}> Usuário pode excluir a própria mensagem</label><br>
-    <label><input type="checkbox" id="set-clean" ${s.cleanup_enabled === '1' ? 'checked' : ''}> Limpeza automática às 05:00</label><br>
-    Retenção (dias): <input id="set-ret" type="number" value="${s.cleanup_retention_days}" style="width:80px"> <label><input type="checkbox" id="set-delimg" ${s.cleanup_delete_images === '1' ? 'checked' : ''}> Apagar imagens na limpeza</label>
+    <label><input type="checkbox" id="set-clean" ${s.cleanup_enabled === '1' ? 'checked' : ''}> Limpeza automática às 05:00 (horário de Brasília)</label><br>
+    <label><input type="checkbox" id="set-delall" ${s.cleanup_delete_all_daily === '1' ? 'checked' : ''}> Apagar TODAS as mensagens na limpeza</label><br>
+    Retenção (dias — só vale se "apagar todas" estiver desligado): <input id="set-ret" type="number" value="${s.cleanup_retention_days}" style="width:80px"> <label><input type="checkbox" id="set-delimg" ${s.cleanup_delete_images === '1' ? 'checked' : ''}> Apagar imagens na limpeza</label>
     <p class="muted">Última limpeza: ${s.cleanup_last_run || 'nunca'}</p>
     <button id="set-save">Salvar configurações</button> <button id="clean-run">Rodar limpeza agora</button>
     <h3>Logs administrativos</h3><table>${dash.logs.map(l => `<tr><td>${new Date(l.created_at).toLocaleString('pt-BR')}</td><td>${l.action}</td><td>${l.details || ''}</td></tr>`).join('')}</table>`;
@@ -62,7 +63,7 @@ async function openAdmin() {
     $('#nu-save').onclick = async () => { try { await apiA('/api/admin/users', { method: 'POST', body: JSON.stringify({ name: $('#nu-name').value, username: $('#nu-user').value, password: $('#nu-pass').value, role: $('#nu-role').value, color: $('#nu-color').value }) }); openAdmin(); } catch (e) { alert(e.message); } };
     document.querySelectorAll('[data-color]').forEach(inp => inp.onchange = async () => { try { await apiA('/api/admin/users/' + inp.dataset.color, { method: 'PUT', body: JSON.stringify({ color: inp.value }) }); } catch (e) { alert(e.message); openAdmin(); } });
     $('#nc-save').onclick = async () => { try { await apiA('/api/channels', { method: 'POST', body: JSON.stringify({ name: $('#nc-name').value, description: $('#nc-desc').value, is_private: $('#nc-priv').checked }) }); openAdmin(); } catch (e) { alert(e.message); } };
-    $('#set-save').onclick = async () => { await apiA('/api/admin/settings', { method: 'PUT', body: JSON.stringify({ allow_dm: $('#set-dm').checked, allow_user_delete_message: $('#set-del').checked, cleanup_enabled: $('#set-clean').checked, cleanup_retention_days: +$('#set-ret').value, cleanup_delete_images: $('#set-delimg').checked }) }); alert('Configurações salvas.'); };
+    $('#set-save').onclick = async () => { await apiA('/api/admin/settings', { method: 'PUT', body: JSON.stringify({ allow_dm: $('#set-dm').checked, allow_user_delete_message: $('#set-del').checked, cleanup_enabled: $('#set-clean').checked, cleanup_retention_days: +$('#set-ret').value, cleanup_delete_images: $('#set-delimg').checked, cleanup_delete_all_daily: $('#set-delall').checked }) }); alert('Configurações salvas.'); };
     $('#clean-run').onclick = async () => { const r = await apiA('/api/admin/cleanup/run', { method: 'POST' }); alert('Limpeza concluída: ' + r.cleaned + ' mensagens removidas.'); openAdmin(); };
   } catch (e) { el.innerHTML = 'Erro: ' + e.message; }
 }

@@ -72,10 +72,13 @@ painel admin).
   permite editar, cancelar e excluir. O envio é feito pelo servidor
   (verificação a cada 30 s), sobrevive a fechar o navegador e a reiniciar
   o servidor, e nunca envia duas vezes (reserva `sending` em transação).
-- **Limpeza automática:** todos os dias às **05:00** o servidor remove
-  mensagens mais antigas que a retenção configurada (padrão 30 dias).
-  Configurável no Painel ADM (ativar/desativar, retenção, apagar imagens)
-  e com botão "Rodar limpeza agora". Nunca apaga contas nem configurações.
+- **Limpeza automática:** todos os dias às **05:00 (horário de Brasília)**
+  o servidor apaga **todas** as mensagens do chat (canais e DMs). Dá para
+  desligar o "apagar todas" no Painel ADM e voltar a apagar só as mais
+  antigas que a retenção configurada (padrão 30 dias). Configurável no
+  Painel ADM (ativar/desativar, apagar todas, retenção, apagar imagens)
+  e com botão "Rodar limpeza agora". Nunca apaga contas, canais,
+  configurações nem mensagens agendadas pendentes.
 - **Nomes cadastrados (só admin):** no Painel ADM → "Nomes cadastrados", o
   administrador cadastra nomes com cor de avatar. No compositor do chat, o
   seletor "Enviar como" (visível só para admin) permite enviar qualquer

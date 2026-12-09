@@ -30,23 +30,32 @@ function processScheduled() {
 
 function runCleanup() {
   if (setting('cleanup_enabled', '1') !== '1') return { cleaned: 0, skipped: true };
-  const days = parseInt(setting('cleanup_retention_days', '30'), 10) || 30;
   const deleteImages = setting('cleanup_delete_images', '0') === '1';
-  const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  const deleteAll = setting('cleanup_delete_all_daily', '1') === '1';
   let imagePaths = [];
-  if (deleteImages) imagePaths = db.prepare('SELECT image_path FROM messages WHERE created_at<? AND image_path IS NOT NULL').all(cutoff).map(r => r.image_path);
-  const info = db.prepare('DELETE FROM messages WHERE created_at<?').run(cutoff);
+  let info;
+  if (deleteAll) {
+    // Apaga TODAS as mensagens do chat (canais e DMs). Contas, canais,
+    // configurações e mensagens agendadas pendentes não são apagadas.
+    if (deleteImages) imagePaths = db.prepare('SELECT image_path FROM messages WHERE image_path IS NOT NULL').all().map(r => r.image_path);
+    info = db.prepare('DELETE FROM messages').run();
+  } else {
+    const days = parseInt(setting('cleanup_retention_days', '30'), 10) || 30;
+    const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    if (deleteImages) imagePaths = db.prepare('SELECT image_path FROM messages WHERE created_at<? AND image_path IS NOT NULL').all(cutoff).map(r => r.image_path);
+    info = db.prepare('DELETE FROM messages WHERE created_at<?').run(cutoff);
+  }
   for (const p of imagePaths) { try { fs.unlinkSync(path.join(UPLOAD_DIR, path.basename(p))); } catch {} }
   setSetting('cleanup_last_run', new Date().toISOString());
-  console.log(`[TMX] Limpeza: ${info.changes} mensagens anteriores a ${cutoff} removidas`);
-  return { cleaned: info.changes, cutoff };
+  console.log(`[TMX] Limpeza: ${info.changes} mensagens removidas${deleteAll ? ' (todas)' : ''}`);
+  return { cleaned: info.changes };
 }
 
 function startScheduler() {
   // a cada 30s
   cron.schedule('*/30 * * * * *', processScheduled);
-  // todos os dias às 05:00
-  cron.schedule('0 5 * * *', runCleanup);
-  console.log('[TMX] Agendador ativo: mensagens agendadas a cada 30s, limpeza diária às 05:00');
+  // todos os dias às 05:00, horário de Brasília
+  cron.schedule('0 5 * * *', runCleanup, { timezone: 'America/Sao_Paulo' });
+  console.log('[TMX] Agendador ativo: mensagens agendadas a cada 30s, limpeza diária às 05:00 (Brasília)');
 }
 module.exports = { processScheduled, runCleanup, startScheduler };
