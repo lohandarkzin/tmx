@@ -9,7 +9,7 @@ const ALLOWED_IMAGE = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp':
 const ALLOWED_VIDEO = { 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov' };
 const ALLOWED_MEDIA = { ...ALLOWED_IMAGE, ...ALLOWED_VIDEO };
 const IMAGE_MAX = 5 * 1024 * 1024;
-const VIDEO_MAX = 25 * 1024 * 1024;
+const VIDEO_MAX = 120 * 1024 * 1024;
 const storage = multer.diskStorage({
   destination: UPLOAD_DIR,
   filename: (req, file, cb) => cb(null, Date.now() + '-' + Math.round(Math.random() * 1e9) + (ALLOWED_MEDIA[file.mimetype] || '.bin'))
@@ -31,10 +31,13 @@ function pickFile(req) {
   return (req.files && (req.files.image?.[0] || req.files.media?.[0])) || req.file || null;
 }
 
-// POST /api/uploads/image — imagens (até 5 MB) e vídeos (até 25 MB)
+// POST /api/uploads/image — imagens (até 5 MB) e vídeos (até 120 MB)
 router.post('/image', requireAuth, (req, res) => {
   mediaUpload.fields([{ name: 'image', maxCount: 1 }, { name: 'media', maxCount: 1 }])(req, res, err => {
-    if (err) return res.status(400).json({ error: err.message || 'Falha no upload' });
+    if (err) {
+      if (err.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error: 'Arquivo maior que o limite: vídeo até 120 MB, imagem até 5 MB' });
+      return res.status(400).json({ error: err.message || 'Falha no upload' });
+    }
     const file = pickFile(req);
     if (!file) return res.status(400).json({ error: 'Nenhum arquivo enviado' });
     const type = mediaTypeOf(file);
@@ -47,7 +50,10 @@ router.post('/image', requireAuth, (req, res) => {
 });
 router.post('/avatar', requireAuth, (req, res) => {
   imageUpload.single('image')(req, res, err => {
-    if (err) return res.status(400).json({ error: err.message || 'Falha no upload' });
+    if (err) {
+      if (err.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error: 'Imagem maior que 5 MB' });
+      return res.status(400).json({ error: err.message || 'Falha no upload' });
+    }
     if (!req.file) return res.status(400).json({ error: 'Nenhuma imagem enviada' });
     db.prepare('UPDATE users SET avatar=? WHERE id=?').run('/uploads/' + req.file.filename, req.user.id);
     res.json({ path: '/uploads/' + req.file.filename });

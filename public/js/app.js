@@ -336,17 +336,23 @@ $('#pf-save').onclick = async () => {
 };
 $('#pf-avatar-file').onchange = async e => { const f = e.target.files[0]; if (!f) return; const fd = new FormData(); fd.append('image', f); const r = await fetch('/api/uploads/avatar', { method: 'POST', body: fd }); const d = await r.json(); if (d.path) { $('#pf-avatar').value = d.path; } else alert(d.error || 'Falha no upload'); };
 $('#img-btn').onclick = () => $('#img-input').click();
+function revokePreviewVideo() { const v = $('#preview-video'); if (v.src && v.src.startsWith('blob:')) URL.revokeObjectURL(v.src); }
 $('#img-input').onchange = e => {
   const f = e.target.files[0]; if (!f) return; pendingImage = f;
-  const rd = new FileReader();
-  rd.onload = () => {
-    if (f.type.startsWith('video/')) { $('#preview-video').src = rd.result; $('#preview-video').classList.remove('hidden'); $('#preview-img').classList.add('hidden'); }
-    else { $('#preview-img').src = rd.result; $('#preview-img').classList.remove('hidden'); $('#preview-video').classList.add('hidden'); }
+  // Vídeo: usa URL de objeto em vez de ler o arquivo inteiro na memória
+  // (um vídeo de 120 MB viraria ~160 MB em base64 e travaria o celular).
+  if (f.type.startsWith('video/')) {
+    revokePreviewVideo();
+    $('#preview-video').src = URL.createObjectURL(f);
+    $('#preview-video').classList.remove('hidden'); $('#preview-img').classList.add('hidden');
     $('#preview').classList.remove('hidden');
-  };
+    return;
+  }
+  const rd = new FileReader();
+  rd.onload = () => { $('#preview-img').src = rd.result; $('#preview-img').classList.remove('hidden'); $('#preview-video').classList.add('hidden'); $('#preview').classList.remove('hidden'); };
   rd.readAsDataURL(f);
 };
-$('#preview-cancel').onclick = () => { pendingImage = null; pendingGoogleItems = []; $('#preview').classList.add('hidden'); $('#preview-video').classList.add('hidden'); $('#preview-video').removeAttribute('src'); $('#img-input').value = ''; };
+$('#preview-cancel').onclick = () => { pendingImage = null; pendingGoogleItems = []; $('#preview').classList.add('hidden'); revokePreviewVideo(); $('#preview-video').classList.add('hidden'); $('#preview-video').removeAttribute('src'); $('#img-input').value = ''; };
 // Marcar com @: ao digitar @ no campo de mensagem, mostra uma lista com
 // usuários e (para o admin) nomes cadastrados; tocar insere a marcação.
 // O usuário marcado recebe a notificação mesmo estando online.
@@ -427,7 +433,7 @@ function cancelReply() { replyingTo = null; $('#reply-bar').classList.add('hidde
 $('#composer').onsubmit = async e => {
   e.preventDefault(); if (!current) return alert('Escolha um canal ou conversa');
   const attachments = [];
-  if (pendingImage) { const fd = new FormData(); fd.append('media', pendingImage); const r = await fetch('/api/uploads/image', { method: 'POST', body: fd }); const d = await r.json(); if (!r.ok) return alert(d.error); attachments.push({ path: d.path, media_type: d.media_type || null }); pendingImage = null; $('#preview').classList.add('hidden'); $('#preview-video').classList.add('hidden'); }
+  if (pendingImage) { const fd = new FormData(); fd.append('media', pendingImage); const r = await fetch('/api/uploads/image', { method: 'POST', body: fd }); const d = await r.json(); if (!r.ok) return alert(d.error); attachments.push({ path: d.path, media_type: d.media_type || null }); pendingImage = null; $('#preview').classList.add('hidden'); revokePreviewVideo(); $('#preview-video').classList.add('hidden'); }
   for (const item of pendingGoogleItems) attachments.push({ path: item.path, media_type: item.media_type });
   pendingGoogleItems = [];
   const content = $('#msg-input').value; if (!content.trim() && attachments.length === 0) return;

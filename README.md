@@ -87,7 +87,7 @@ painel admin).
   fica registrado nos logs). O mesmo seletor existe no formulário de
   agendamento. Usuários comuns não veem a aba, o seletor nem o remetente real.
 - **Fotos e vídeos (download só para admin):** o chat aceita fotos
-  (JPG/PNG/WEBP/GIF, até 5 MB) e vídeos (MP4/WEBM/MOV, até 25 MB), com
+  (JPG/PNG/WEBP/GIF, até 5 MB) e vídeos (MP4/WEBM/MOV, até 120 MB), com
   pré-visualização e reprodução na conversa, inclusive visualização única.
   Cada mídia tem um botão "Baixar" visível só para administradores, e o
   Painel ADM → "Fotos e vídeos" lista todas as mídias enviadas com download.
