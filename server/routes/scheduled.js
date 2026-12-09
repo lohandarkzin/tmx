@@ -2,10 +2,11 @@ const express = require('express');
 const { db, logAdmin } = require('../db');
 const { requireAuth, requireAdmin } = require('../auth');
 const { sanitizeText } = require('../utils');
+const { resolveIdentityForSend } = require('../identity');
 const router = express.Router();
 router.use(requireAuth, requireAdmin);
 router.get('/', (req, res) => {
-  const rows = db.prepare(`SELECT s.*, c.name channel_name, u.username recipient_username FROM scheduled_messages s LEFT JOIN channels c ON c.id=s.channel_id LEFT JOIN users u ON u.id=s.recipient_id ORDER BY s.send_at ASC`).all();
+  const rows = db.prepare(`SELECT s.*, c.name channel_name, u.username recipient_username, i.name identity_display_name FROM scheduled_messages s LEFT JOIN channels c ON c.id=s.channel_id LEFT JOIN users u ON u.id=s.recipient_id LEFT JOIN identities i ON i.id=s.identity_id ORDER BY s.send_at ASC`).all();
   res.json({ scheduled: rows.map(r => ({ ...r, time_left_ms: Math.max(0, new Date(r.send_at).getTime() - Date.now()) })) });
 });
 router.post('/', (req, res) => {
@@ -25,8 +26,11 @@ router.post('/', (req, res) => {
     if (!dm) { const info = db.prepare('INSERT INTO dms(user1_id,user2_id) VALUES(?,?)').run(a, b); dm = db.prepare('SELECT * FROM dms WHERE id=?').get(info.lastInsertRowid); }
     dm_id = dm.id;
   } else return res.status(400).json({ error: 'Escolha um canal ou um destinatário' });
-  const info = db.prepare('INSERT INTO scheduled_messages(user_id,channel_id,dm_id,recipient_id,content,send_at) VALUES(?,?,?,?,?,?)').run(req.user.id, channel_id, dm_id, recipient_id, content, sendDate.toISOString());
-  logAdmin(req.user.id, 'schedule_message', content.slice(0, 80));
+  let identity;
+  try { identity = resolveIdentityForSend(req.user, req.body.identityId); }
+  catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+  const info = db.prepare('INSERT INTO scheduled_messages(user_id,channel_id,dm_id,recipient_id,content,send_at,identity_id,identity_name,identity_color) VALUES(?,?,?,?,?,?,?,?,?)').run(req.user.id, channel_id, dm_id, recipient_id, content, sendDate.toISOString(), identity.identity_id, identity.identity_name, identity.identity_color);
+  logAdmin(req.user.id, 'schedule_message', (identity.identity_name ? `[${identity.identity_name}] ` : '') + content.slice(0, 80));
   res.status(201).json({ scheduled: db.prepare('SELECT * FROM scheduled_messages WHERE id=?').get(info.lastInsertRowid) });
 });
 router.put('/:id', (req, res) => {
@@ -36,7 +40,12 @@ router.put('/:id', (req, res) => {
   const content = sanitizeText(req.body.content || s.content, 5000);
   const send_at = req.body.send_at ? new Date(req.body.send_at) : new Date(s.send_at);
   if (isNaN(send_at.getTime()) || send_at.getTime() <= Date.now()) return res.status(400).json({ error: 'Data/hora deve ser no futuro' });
-  db.prepare('UPDATE scheduled_messages SET content=?, send_at=? WHERE id=?').run(content, send_at.toISOString(), s.id);
+  let identity = { identity_id: s.identity_id, identity_name: s.identity_name, identity_color: s.identity_color };
+  if (req.body.identityId !== undefined) {
+    try { identity = resolveIdentityForSend(req.user, req.body.identityId); }
+    catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+  }
+  db.prepare('UPDATE scheduled_messages SET content=?, send_at=?, identity_id=?, identity_name=?, identity_color=? WHERE id=?').run(content, send_at.toISOString(), identity.identity_id, identity.identity_name, identity.identity_color, s.id);
   logAdmin(req.user.id, 'update_scheduled', `id ${s.id}`);
   res.json({ scheduled: db.prepare('SELECT * FROM scheduled_messages WHERE id=?').get(s.id) });
 });

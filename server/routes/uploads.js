@@ -2,33 +2,65 @@ const express = require('express');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const { requireAuth } = require('../auth');
+const { requireAuth, requireAdmin } = require('../auth');
+const { db, logAdmin, UPLOAD_DIR } = require('../db');
 const router = express.Router();
-const { UPLOAD_DIR } = require('../db');
-const ALLOWED = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' };
+const ALLOWED_IMAGE = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' };
+const ALLOWED_VIDEO = { 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov' };
+const ALLOWED_MEDIA = { ...ALLOWED_IMAGE, ...ALLOWED_VIDEO };
+const IMAGE_MAX = 5 * 1024 * 1024;
+const VIDEO_MAX = 25 * 1024 * 1024;
 const storage = multer.diskStorage({
   destination: UPLOAD_DIR,
-  filename: (req, file, cb) => cb(null, Date.now() + '-' + Math.round(Math.random() * 1e9) + (ALLOWED[file.mimetype] || '.bin'))
+  filename: (req, file, cb) => cb(null, Date.now() + '-' + Math.round(Math.random() * 1e9) + (ALLOWED_MEDIA[file.mimetype] || '.bin'))
 });
-const upload = multer({
+const mediaUpload = multer({
   storage,
-  limits: { fileSize: (parseInt(process.env.UPLOAD_MAX_MB || '5', 10)) * 1024 * 1024 },
-  fileFilter: (req, file, cb) => ALLOWED[file.mimetype] ? cb(null, true) : cb(new Error('Tipo de arquivo não permitido. Use JPG, PNG, WEBP ou GIF.'))
+  limits: { fileSize: VIDEO_MAX },
+  fileFilter: (req, file, cb) => ALLOWED_MEDIA[file.mimetype] ? cb(null, true) : cb(new Error('Tipo de arquivo não permitido. Use JPG, PNG, WEBP, GIF, MP4, WEBM ou MOV.'))
 });
+const imageUpload = multer({
+  storage,
+  limits: { fileSize: IMAGE_MAX },
+  fileFilter: (req, file, cb) => ALLOWED_IMAGE[file.mimetype] ? cb(null, true) : cb(new Error('Tipo de arquivo não permitido. Use JPG, PNG, WEBP ou GIF.'))
+});
+function mediaTypeOf(file) {
+  return file.mimetype.startsWith('video/') ? 'video' : 'image';
+}
+function pickFile(req) {
+  return (req.files && (req.files.image?.[0] || req.files.media?.[0])) || req.file || null;
+}
+
+// POST /api/uploads/image — imagens (até 5 MB) e vídeos (até 25 MB)
 router.post('/image', requireAuth, (req, res) => {
-  upload.single('image')(req, res, err => {
+  mediaUpload.fields([{ name: 'image', maxCount: 1 }, { name: 'media', maxCount: 1 }])(req, res, err => {
     if (err) return res.status(400).json({ error: err.message || 'Falha no upload' });
-    if (!req.file) return res.status(400).json({ error: 'Nenhuma imagem enviada' });
-    res.json({ path: '/uploads/' + req.file.filename, filename: req.file.filename });
+    const file = pickFile(req);
+    if (!file) return res.status(400).json({ error: 'Nenhum arquivo enviado' });
+    const type = mediaTypeOf(file);
+    if (type === 'image' && file.size > IMAGE_MAX) {
+      try { fs.unlinkSync(file.path); } catch {}
+      return res.status(400).json({ error: 'Imagem maior que 5 MB' });
+    }
+    res.json({ path: '/uploads/' + file.filename, filename: file.filename, media_type: type });
   });
 });
 router.post('/avatar', requireAuth, (req, res) => {
-  upload.single('image')(req, res, err => {
+  imageUpload.single('image')(req, res, err => {
     if (err) return res.status(400).json({ error: err.message || 'Falha no upload' });
     if (!req.file) return res.status(400).json({ error: 'Nenhuma imagem enviada' });
-    const { db } = require('../db');
     db.prepare('UPDATE users SET avatar=? WHERE id=?').run('/uploads/' + req.file.filename, req.user.id);
     res.json({ path: '/uploads/' + req.file.filename });
   });
+});
+
+// GET /api/uploads/download/:filename — só administrador; baixa com attachment.
+router.get('/download/:filename', requireAuth, requireAdmin, (req, res) => {
+  const filename = path.basename(req.params.filename || '');
+  if (!filename || filename.startsWith('.')) return res.status(400).json({ error: 'Arquivo inválido' });
+  const full = path.join(UPLOAD_DIR, filename);
+  if (!fs.existsSync(full) || !fs.statSync(full).isFile()) return res.status(404).json({ error: 'Arquivo não encontrado' });
+  logAdmin(req.user.id, 'download_media', filename);
+  res.download(full, filename);
 });
 module.exports = router;

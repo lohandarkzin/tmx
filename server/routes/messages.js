@@ -1,9 +1,10 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
-const { db, setting, logAdmin } = require('../db');
+const { db, setting, logAdmin, UPLOAD_DIR } = require('../db');
 const { requireAuth } = require('../auth');
 const { sanitizeText, publicMessage } = require('../utils');
+const { resolveIdentityForSend } = require('../identity');
 const { canAccess } = require('./channels');
 const router = express.Router();
 const MSG_SQL = `SELECT m.*, u.username, u.name, u.avatar FROM messages m JOIN users u ON u.id=m.user_id WHERE m.deleted_at IS NULL`;
@@ -22,7 +23,7 @@ router.get('/', requireAuth, (req, res) => {
     if (!dm || (dm.user1_id !== req.user.id && dm.user2_id !== req.user.id && req.user.role !== 'admin')) return res.status(403).json({ error: 'Sem acesso a esta conversa' });
     rows = db.prepare(`${MSG_SQL} AND m.dm_id=? ${beforeId ? 'AND m.id<?' : ''} ORDER BY m.id DESC LIMIT ?`).all(...(beforeId ? [req.query.dm_id, beforeId, limit] : [req.query.dm_id, limit]));
   } else return res.status(400).json({ error: 'Informe channel_id ou dm_id' });
-  res.json({ messages: rows.reverse().map(publicMessage) });
+  res.json({ messages: rows.reverse().map(m => publicMessage(m, req.user)) });
 });
 
 // POST /api/messages
@@ -30,7 +31,12 @@ router.post('/', requireAuth, (req, res) => {
   const content = sanitizeText(req.body.content || '', 5000);
   const image_path = req.body.image_path ? sanitizeText(req.body.image_path, 300) : null;
   const image_view_once = req.body.image_view_once ? 1 : 0;
+  const media_type = req.body.media_type === 'video' ? 'video' : (req.body.media_type === 'image' ? 'image' : (image_path && /\.(mp4|webm|mov)$/i.test(image_path) ? 'video' : (image_path ? 'image' : null)));
   if (!content && !image_path) return res.status(400).json({ error: 'Mensagem vazia' });
+  // Enviar como um nome cadastrado: só administrador.
+  let identity;
+  try { identity = resolveIdentityForSend(req.user, req.body.identityId); }
+  catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
   let channel_id = null, dm_id = null;
   if (req.body.channel_id) {
     const ch = db.prepare('SELECT * FROM channels WHERE id=?').get(req.body.channel_id);
@@ -41,9 +47,10 @@ router.post('/', requireAuth, (req, res) => {
     if (!dm || (dm.user1_id !== req.user.id && dm.user2_id !== req.user.id)) return res.status(403).json({ error: 'Sem acesso a esta conversa' });
     dm_id = dm.id;
   } else return res.status(400).json({ error: 'Informe channel_id ou dm_id' });
-  const info = db.prepare('INSERT INTO messages(channel_id,dm_id,user_id,content,image_path,image_view_once) VALUES(?,?,?,?,?,?)').run(channel_id, dm_id, req.user.id, content, image_path, image_view_once);
+  const info = db.prepare('INSERT INTO messages(channel_id,dm_id,user_id,content,image_path,image_view_once,identity_id,identity_name,identity_color,media_type) VALUES(?,?,?,?,?,?,?,?,?,?)').run(channel_id, dm_id, req.user.id, content, image_path, image_view_once, identity.identity_id, identity.identity_name, identity.identity_color, media_type);
+  if (identity.identity_id) logAdmin(req.user.id, 'send_as_identity', `${identity.identity_name} (msg ${info.lastInsertRowid})`);
   const msg = db.prepare(`${MSG_SQL} AND m.id=?`).get(info.lastInsertRowid);
-  const pub = publicMessage(msg);
+  const pub = publicMessage(msg, req.user);
   // broadcast via socket
   if (global.__tmxEmit) global.__tmxEmit(pub);
   res.status(201).json({ message: pub });
@@ -73,7 +80,7 @@ router.delete('/:id', requireAuth, (req, res) => {
   const isOwner = m.user_id === req.user.id;
   if (req.user.role !== 'admin' && !(isOwner && allowUserDelete)) return res.status(403).json({ error: 'Você não pode excluir esta mensagem' });
   db.prepare('UPDATE messages SET deleted_at=datetime(\'now\') WHERE id=?').run(m.id);
-  if (m.image_path) { try { fs.unlinkSync(path.join(__dirname, '..', '..', m.image_path.replace(/^\//, ''))); } catch {} }
+  if (m.image_path) { try { fs.unlinkSync(path.join(UPLOAD_DIR, path.basename(m.image_path))); } catch {} }
   logAdmin(req.user.id, 'delete_message', `msg ${m.id} de usuário ${m.user_id}`);
   if (global.__tmxEmitDelete) global.__tmxEmitDelete({ id: m.id, channel_id: m.channel_id, dm_id: m.dm_id });
   res.json({ ok: true });

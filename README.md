@@ -71,6 +71,20 @@ painel admin).
   mensagens mais antigas que a retenção configurada (padrão 30 dias).
   Configurável no Painel ADM (ativar/desativar, retenção, apagar imagens)
   e com botão "Rodar limpeza agora". Nunca apaga contas nem configurações.
+- **Nomes cadastrados (só admin):** no Painel ADM → "Nomes cadastrados", o
+  administrador cadastra nomes com cor de avatar. No compositor do chat, o
+  seletor "Enviar como" (visível só para admin) permite enviar qualquer
+  mensagem como um desses nomes — para todos, a mensagem aparece com aquele
+  nome e cor; só os administradores veem quem enviou de verdade (e o envio
+  fica registrado nos logs). O mesmo seletor existe no formulário de
+  agendamento. Usuários comuns não veem a aba, o seletor nem o remetente real.
+- **Fotos e vídeos (download só para admin):** o chat aceita fotos
+  (JPG/PNG/WEBP/GIF, até 5 MB) e vídeos (MP4/WEBM/MOV, até 25 MB), com
+  pré-visualização e reprodução na conversa, inclusive visualização única.
+  Cada mídia tem um botão "Baixar" visível só para administradores, e o
+  Painel ADM → "Fotos e vídeos" lista todas as mídias enviadas com download.
+  Cada download fica registrado nos logs. No Railway com 1 volume, monte-o
+  em `/app/data` e defina `UPLOADS_DIR=/app/data/uploads`.
 - **Busca:** campo no topo da barra lateral — usuários, mensagens e canais,
   respeitando o acesso de cada usuário.
 - **Tema:** botão "🌙/☀️ Tema" — a preferência é salva por usuário.

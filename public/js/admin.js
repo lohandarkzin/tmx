@@ -10,17 +10,28 @@ async function openAdmin() {
     const sched = await apiA('/api/admin/scheduled');
     const settings = await apiA('/api/admin/settings');
     const chans = await apiA('/api/channels');
+    const idents = await apiA('/api/admin/identities');
+    const media = await apiA('/api/admin/media');
     const s = settings.settings;
     el.innerHTML = `
     <h3>Dashboard</h3><p>Usuários: <b>${dash.totalUsers}</b> • Online: <b>${dash.online}</b> • Mensagens: <b>${dash.totalMessages}</b> • Canais: <b>${dash.totalChannels}</b> • Agendadas pendentes: <b>${dash.pendingScheduled}</b></p>
+    <h3>Nomes cadastrados (só admin)</h3>
+    <p class="muted">Cadastre nomes para enviar mensagens como eles no chat e nas mensagens agendadas. Só administradores veem quem enviou de verdade.</p>
+    <table><tr><th>Nome</th><th>Cor</th><th>Ações</th></tr>
+    ${idents.identities.map(i => `<tr><td><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${i.color}"></span> ${i.name}</td><td>${i.color}</td><td><button data-editident="${i.id}" data-n="${i.name}" data-c="${i.color}">Editar</button> <button data-delident="${i.id}">Excluir</button></td></tr>`).join('') || '<tr><td colspan="3">Nenhum nome cadastrado</td></tr>'}</table>
+    <input id="ni-name" placeholder="Nome (ex: Atendimento)"><input id="ni-color" type="color" value="#7c3aed" style="width:60px"><button id="ni-save">Cadastrar nome</button><p id="ni-msg"></p>
+    <h3>Fotos e vídeos (só admin — download)</h3>
+    <table><tr><th>Mídia</th><th>Tipo</th><th>Enviada por</th><th>Data</th><th>Ações</th></tr>
+    ${media.media.map(x => `<tr><td>${x.media_type === 'video' ? '🎬' : '🖼️'} <a href="${x.image_path}" target="_blank">${x.filename}</a></td><td>${x.media_type === 'video' ? 'Vídeo' : 'Foto'}</td><td>${x.sender}</td><td>${new Date(x.created_at).toLocaleString('pt-BR')}</td><td><a href="/api/uploads/download/${x.filename}" download>Baixar</a></td></tr>`).join('') || '<tr><td colspan="5">Nenhuma mídia enviada</td></tr>'}</table>
     <h3>Agendar mensagem (só admin)</h3>
     <textarea id="sch-content" placeholder="Mensagem…"></textarea>
+    <select id="sch-identity"><option value="">Enviar como eu</option>${idents.identities.map(i => `<option value="${i.id}">Como: ${i.name}</option>`).join('')}</select>
     <select id="sch-channel"><option value="">— Canal —</option>${chans.channels.map(c => `<option value="${c.id}"># ${c.name}</option>`).join('')}</select>
     <select id="sch-user"><option value="">— ou destinatário (DM) —</option>${users.users.map(u => `<option value="${u.id}">${u.name} (@${u.username})</option>`).join('')}</select>
     <div>${[['5m', 5], ['10m', 10], ['15m', 15], ['30m', 30], ['1h', 60], ['2h', 120], ['6h', 360], ['12h', 720], ['1d', 1440]].map(([l, m]) => `<button data-quick="${m}">${l}</button>`).join(' ')}</div>
     <input type="datetime-local" id="sch-datetime"><button id="sch-save">Agendar</button><p id="sch-msg"></p>
     <h3>Mensagens agendadas</h3><table><tr><th>Mensagem</th><th>Destino</th><th>Enviar em</th><th>Restante</th><th>Status</th><th>Ações</th></tr>
-    ${sched.scheduled.map(x => `<tr><td>${x.content.slice(0, 60)}</td><td>${x.channel_name ? '#' + x.channel_name : '@' + (x.recipient_username || '')}</td><td>${new Date(x.send_at).toLocaleString('pt-BR')}</td><td>${x.status === 'pending' ? fmtLeft(x.time_left_ms) : '—'}</td><td>${x.status}</td><td>${x.status === 'pending' ? `<button data-cancel="${x.id}">Cancelar</button>` : ''} <button data-dels="${x.id}">Excluir</button></td></tr>`).join('')}</table>
+    ${sched.scheduled.map(x => `<tr><td>${x.content.slice(0, 60)}${x.identity_display_name ? `<br><small class="muted">Como: ${x.identity_display_name}</small>` : ''}</td><td>${x.channel_name ? '#' + x.channel_name : '@' + (x.recipient_username || '')}</td><td>${new Date(x.send_at).toLocaleString('pt-BR')}</td><td>${x.status === 'pending' ? fmtLeft(x.time_left_ms) : '—'}</td><td>${x.status}</td><td>${x.status === 'pending' ? `<button data-cancel="${x.id}">Cancelar</button>` : ''} <button data-dels="${x.id}">Excluir</button></td></tr>`).join('')}</table>
     <h3>Usuários</h3><table><tr><th>Nome</th><th>Usuário</th><th>Papel</th><th>Bloqueado</th><th>Ações</th></tr>
     ${users.users.map(u => `<tr><td>${u.name}</td><td>@${u.username}</td><td>${u.role}</td><td>${u.blocked ? 'Sim' : 'Não'}</td><td><button data-block="${u.id}" data-b="${u.blocked ? 0 : 1}">${u.blocked ? 'Desbloquear' : 'Bloquear'}</button> <button data-deluser="${u.id}">Excluir</button></td></tr>`).join('')}</table>
     <h3>Criar usuário</h3><input id="nu-name" placeholder="Nome"><input id="nu-user" placeholder="Usuário"><input id="nu-email" placeholder="E-mail"><input id="nu-pass" type="password" placeholder="Senha"><select id="nu-role"><option value="user">Usuário</option><option value="admin">Admin</option></select><button id="nu-save">Criar</button>
@@ -34,7 +45,10 @@ async function openAdmin() {
     <button id="set-save">Salvar configurações</button> <button id="clean-run">Rodar limpeza agora</button>
     <h3>Logs administrativos</h3><table>${dash.logs.map(l => `<tr><td>${new Date(l.created_at).toLocaleString('pt-BR')}</td><td>${l.action}</td><td>${l.details || ''}</td></tr>`).join('')}</table>`;
     document.querySelectorAll('[data-quick]').forEach(b => b.onclick = () => { const d = new Date(Date.now() + (+b.dataset.quick) * 60000); $('#sch-datetime').value = d.toISOString().slice(0, 16); });
-    $('#sch-save').onclick = async () => { try { const body = { content: $('#sch-content').value, send_at: new Date($('#sch-datetime').value).toISOString() }; if ($('#sch-channel').value) body.channel_id = +$('#sch-channel').value; else if ($('#sch-user').value) body.recipient_id = +$('#sch-user').value; await apiA('/api/admin/scheduled', { method: 'POST', body: JSON.stringify(body) }); $('#sch-msg').textContent = 'Agendada com sucesso.'; openAdmin(); } catch (e) { $('#sch-msg').textContent = e.message; } };
+    $('#ni-save').onclick = async () => { try { await apiA('/api/admin/identities', { method: 'POST', body: JSON.stringify({ name: $('#ni-name').value, color: $('#ni-color').value }) }); openAdmin(); } catch (e) { $('#ni-msg').textContent = e.message; } };
+    document.querySelectorAll('[data-editident]').forEach(b => b.onclick = async () => { const n = prompt('Novo nome:', b.dataset.n); if (n === null) return; const c = prompt('Nova cor (#RRGGBB):', b.dataset.c); try { await apiA('/api/admin/identities/' + b.dataset.editident, { method: 'PUT', body: JSON.stringify({ name: n, ...(c ? { color: c } : {}) }) }); openAdmin(); } catch (e) { alert(e.message); } });
+    document.querySelectorAll('[data-delident]').forEach(b => b.onclick = async () => { if (confirm('Excluir este nome? As mensagens já enviadas continuam mostrando o nome.')) { await apiA('/api/admin/identities/' + b.dataset.delident, { method: 'DELETE' }); openAdmin(); } });
+    $('#sch-save').onclick = async () => { try { const body = { content: $('#sch-content').value, send_at: new Date($('#sch-datetime').value).toISOString() }; if ($('#sch-channel').value) body.channel_id = +$('#sch-channel').value; else if ($('#sch-user').value) body.recipient_id = +$('#sch-user').value; if ($('#sch-identity').value) body.identityId = +$('#sch-identity').value; await apiA('/api/admin/scheduled', { method: 'POST', body: JSON.stringify(body) }); $('#sch-msg').textContent = 'Agendada com sucesso.'; openAdmin(); } catch (e) { $('#sch-msg').textContent = e.message; } };
     document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => { await apiA('/api/admin/scheduled/' + b.dataset.cancel + '/cancel', { method: 'POST' }); openAdmin(); });
     document.querySelectorAll('[data-dels]').forEach(b => b.onclick = async () => { if (confirm('Excluir agendamento?')) { await apiA('/api/admin/scheduled/' + b.dataset.dels, { method: 'DELETE' }); openAdmin(); } });
     document.querySelectorAll('[data-block]').forEach(b => b.onclick = async () => { await apiA('/api/admin/users/' + b.dataset.block + '/block', { method: 'POST', body: JSON.stringify({ blocked: +b.dataset.b === 1 }) }); openAdmin(); });

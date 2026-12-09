@@ -78,6 +78,22 @@ router.post('/cleanup/run', (req, res) => {
   const result = runCleanup();
   res.json({ ok: true, ...result });
 });
+// GET /api/admin/media — todas as mídias enviadas (só admin, para download)
+router.get('/media', (req, res) => {
+  const rows = db.prepare(`SELECT m.id, m.image_path, m.media_type, m.created_at, m.channel_id, m.dm_id,
+    m.identity_name, u.username, u.name, c.name channel_name
+    FROM messages m JOIN users u ON u.id=m.user_id
+    LEFT JOIN channels c ON c.id=m.channel_id
+    WHERE m.deleted_at IS NULL AND m.image_path IS NOT NULL
+    ORDER BY m.id DESC LIMIT 200`).all();
+  res.json({ media: rows.map(r => ({
+    id: r.id, image_path: r.image_path,
+    media_type: r.media_type || (/\.(mp4|webm|mov)$/i.test(r.image_path || '') ? 'video' : 'image'),
+    filename: (r.image_path || '').split('/').pop(),
+    created_at: r.created_at, channel_id: r.channel_id, dm_id: r.dm_id,
+    sender: r.identity_name || r.name, channel_name: r.channel_name || null,
+  })) });
+});
 router.get('/logs', (req, res) => {
   const limit = Math.min(parseInt(req.query.limit || '100', 10) || 100, 500);
   res.json({ logs: db.prepare('SELECT l.*, u.username FROM admin_logs l LEFT JOIN users u ON u.id=l.user_id ORDER BY l.id DESC LIMIT ?').all(limit) });

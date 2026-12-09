@@ -35,15 +35,41 @@ function initSocket(server) {
     });
   });
   // helpers usados pelas rotas REST
+  // O remetente real (realSenderName) só vai para sockets de administradores.
+  const forSocket = (msg, sock) => {
+    if (sock?.user?.role === 'admin' || !msg.realSenderName) return msg;
+    const out = { ...msg };
+    delete out.realSenderName;
+    return out;
+  };
+  const emitToRoom = (room, msg) => {
+    const sockets = io.sockets.adapter.rooms.get(room);
+    if (!sockets) return;
+    for (const sid of sockets) {
+      const s = io.sockets.sockets.get(sid);
+      if (s) s.emit('message', forSocket(msg, s));
+    }
+  };
   global.__tmxEmit = (msg) => {
     if (!io) return;
-    if (msg.channel_id) io.to('channel:' + msg.channel_id).emit('message', msg);
+    if (msg.channel_id) emitToRoom('channel:' + msg.channel_id, msg);
     if (msg.dm_id) {
-      io.to('dm:' + msg.dm_id).emit('message', msg);
+      emitToRoom('dm:' + msg.dm_id, msg);
       const dm = db.prepare('SELECT * FROM dms WHERE id=?').get(msg.dm_id);
-      if (dm) { io.to('user:' + dm.user1_id).emit('message', msg); io.to('user:' + dm.user2_id).emit('message', msg); }
+      if (dm) {
+        for (const uid of [dm.user1_id, dm.user2_id]) {
+          const room = io.sockets.adapter.rooms.get('user:' + uid);
+          if (!room) continue;
+          for (const sid of room) {
+            const s = io.sockets.sockets.get(sid);
+            if (s) s.emit('message', forSocket(msg, s));
+          }
+        }
+      }
     }
-    io.emit('unread', { channel_id: msg.channel_id, dm_id: msg.dm_id, message: msg });
+    const unreadMsg = { ...msg };
+    delete unreadMsg.realSenderName;
+    io.emit('unread', { channel_id: msg.channel_id, dm_id: msg.dm_id, message: unreadMsg });
   };
   global.__tmxEmitDelete = (data) => { if (io) { if (data.channel_id) io.to('channel:' + data.channel_id).emit('message_deleted', data); if (data.dm_id) io.to('dm:' + data.dm_id).emit('message_deleted', data); } };
   return io;

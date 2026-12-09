@@ -13,7 +13,7 @@ function processScheduled() {
     const claimed = db.prepare("UPDATE scheduled_messages SET status='sending' WHERE id=? AND status='pending'").run(s.id);
     if (claimed.changes === 0) continue; // outra instância já pegou
     try {
-      const info = db.prepare('INSERT INTO messages(channel_id,dm_id,user_id,content) VALUES(?,?,?,?)').run(s.channel_id, s.dm_id, s.user_id, s.content);
+      const info = db.prepare('INSERT INTO messages(channel_id,dm_id,user_id,content,identity_id,identity_name,identity_color) VALUES(?,?,?,?,?,?,?)').run(s.channel_id, s.dm_id, s.user_id, s.content, s.identity_id || null, s.identity_name || null, s.identity_color || null);
       db.prepare("UPDATE scheduled_messages SET status='sent', sent_at=datetime('now') WHERE id=?").run(s.id);
       const msg = db.prepare(`SELECT m.*, u.username, u.name, u.avatar FROM messages m JOIN users u ON u.id=m.user_id WHERE m.id=?`).get(info.lastInsertRowid);
       if (global.__tmxEmit) global.__tmxEmit(publicMessage(msg));

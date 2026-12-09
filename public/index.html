@@ -38,8 +38,8 @@
     <header id="chat-header"><button id="menu-btn">☰</button><span id="chat-title">Escolha um canal</span><span id="online-count"></span></header>
     <div id="messages"></div>
     <div id="typing"></div>
-    <div id="preview" class="hidden"><img id="preview-img"><label><input type="checkbox" id="view-once-check"> Visualização única</label><button id="preview-cancel">Cancelar</button></div>
-    <form id="composer"><input id="msg-input" placeholder="Digite uma mensagem…" autocomplete="off"><input type="file" id="img-input" accept="image/jpeg,image/png,image/webp,image/gif" hidden><button type="button" id="img-btn">📷</button><button type="submit">Enviar</button></form>
+    <div id="preview" class="hidden"><img id="preview-img"><video id="preview-video" controls class="hidden"></video><label><input type="checkbox" id="view-once-check"> Visualização única</label><button id="preview-cancel">Cancelar</button></div>
+    <form id="composer"><select id="send-as" class="hidden" title="Enviar como"><option value="">Enviar como eu</option></select><input id="msg-input" placeholder="Digite uma mensagem…" autocomplete="off"><input type="file" id="img-input" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" hidden><button type="button" id="img-btn">📷</button><button type="submit">Enviar</button></form>
   </main>
   <aside id="users-panel"><h3>Usuários</h3><div id="user-list"></div></aside>
 </div>

@@ -95,6 +95,13 @@ CREATE TABLE IF NOT EXISTS admin_logs(
   details TEXT DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS identities(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  color TEXT NOT NULL DEFAULT '#7c3aed',
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS password_resets(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -107,6 +114,22 @@ CREATE INDEX IF NOT EXISTS idx_messages_dm ON messages(dm_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_messages_user ON messages(user_id);
 CREATE INDEX IF NOT EXISTS idx_logs_created ON admin_logs(created_at);
 `);
+// Migrações leves para bancos já existentes (ex.: o do Railway):
+// adiciona as colunas de identidade/mídia se ainda não existirem.
+function addColumn(table, column, definition) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
+  if (!cols.includes(column)) {
+    try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`); }
+    catch (e) { console.error(`[TMX] migração ${table}.${column}:`, e.message); }
+  }
+}
+addColumn('messages', 'identity_id', 'INTEGER REFERENCES identities(id) ON DELETE SET NULL');
+addColumn('messages', 'identity_name', 'TEXT');
+addColumn('messages', 'identity_color', 'TEXT');
+addColumn('messages', 'media_type', 'TEXT');
+addColumn('scheduled_messages', 'identity_id', 'INTEGER REFERENCES identities(id) ON DELETE SET NULL');
+addColumn('scheduled_messages', 'identity_name', 'TEXT');
+addColumn('scheduled_messages', 'identity_color', 'TEXT');
 
 function setting(key, def) {
   const row = db.prepare('SELECT value FROM settings WHERE key=?').get(key);

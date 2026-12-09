@@ -35,6 +35,7 @@ app.use('/api/channels', require('./routes/channels'));
 app.use('/api/messages', require('./routes/messages'));
 app.use('/api/dms', require('./routes/dms'));
 app.use('/api/admin', require('./routes/admin'));
+app.use('/api/admin/identities', require('./routes/identities'));
 app.use('/api/admin/scheduled', require('./routes/scheduled'));
 app.use('/api/search', require('./routes/search'));
 app.use('/api/uploads', require('./routes/uploads'));
