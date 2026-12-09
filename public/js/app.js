@@ -161,6 +161,8 @@ async function setupPush() {
   } catch (e) { console.warn('push:', e.message); }
 }
 $('#notif-btn').onclick = async () => {
+  // No APK o botão ativa o FCM; no navegador, o Web Push de sempre.
+  if (isApk()) { await activateFcmPush(); return; }
   try { await Notification.requestPermission(); } catch {}
   await setupPush();
   if (Notification.permission === 'granted') alert('Notificações ativadas neste aparelho.');
@@ -177,31 +179,68 @@ async function setupPWA() {
 // comum, window.Capacitor não existe e este código não faz nada: o Web Push
 // atual continua valendo lá. No APK, o WebView não tem Push API, então o
 // token FCM é o único caminho para a notificação chegar com o app fechado.
+//
+// Ativação pelo botão "🔔 Ativar notificações" (na barra lateral): o botão
+// aparece no APK enquanto o token não está registrado no servidor e some
+// sozinho quando a ativação é confirmada. A fonte da verdade é o servidor
+// (GET /api/push/status → fcmRegistered), então ele continua sumido mesmo
+// fechando e abrindo o app, e volta a aparecer se o token for perdido.
+function isApk() {
+  const Cap = window.Capacitor;
+  return !!(Cap && typeof Cap.isNativePlatform === 'function' && Cap.isNativePlatform());
+}
+function showFcmButton() { const b = $('#notif-btn'); if (b) b.classList.remove('hidden'); }
+function hideFcmButton() { const b = $('#notif-btn'); if (b) b.classList.add('hidden'); }
 let fcmTokenSent = null;
 async function setupFcmPush() {
+  if (!isApk()) return;
   try {
-    const Cap = window.Capacitor;
-    if (!Cap || typeof Cap.isNativePlatform !== 'function' || !Cap.isNativePlatform()) return;
-    const PushNotifications = Cap.Plugins && Cap.Plugins.PushNotifications;
+    const PushNotifications = window.Capacitor.Plugins && window.Capacitor.Plugins.PushNotifications;
     if (!PushNotifications) { console.warn('fcm: plugin PushNotifications ausente neste APK'); return; }
     PushNotifications.addListener('registration', async (t) => {
       try {
         if (t && t.value && t.value !== fcmTokenSent) {
           await api('/api/push/fcm-token', { method: 'POST', body: JSON.stringify({ token: t.value }) });
           fcmTokenSent = t.value;
+          hideFcmButton();
         }
       } catch (e) { console.warn('fcm-token:', e.message); }
     });
-    PushNotifications.addListener('registrationError', (e) => console.warn('fcm registration:', e && e.error));
+    PushNotifications.addListener('registrationError', (e) => { console.warn('fcm registration:', e && e.error); showFcmButton(); });
     // App em primeiro plano: a notificação chega por aqui, então atualiza
     // a conversa aberta na hora (o push de fundo já é mostrado pelo sistema).
     PushNotifications.addListener('pushNotificationReceived', () => { try { pollNewMessages(); } catch {} });
     PushNotifications.addListener('pushNotificationActionPerformed', () => { try { if (current) openChat(current.type, current.id); } catch {} });
+    // Já ativado? Esconde o botão e renova o token sem pedir permissão.
+    // Não ativado? Mostra o botão e espera o toque (sem pedir permissão sozinho).
+    try {
+      const st = await api('/api/push/status');
+      if (st.fcmRegistered) { hideFcmButton(); try { await PushNotifications.register(); } catch {} }
+      else showFcmButton();
+    } catch { showFcmButton(); }
+  } catch (e) { console.warn('fcm:', e.message); }
+}
+async function activateFcmPush() {
+  const PushNotifications = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.PushNotifications;
+  if (!PushNotifications) { alert('Este aplicativo não tem o sistema de notificações. Baixe o APK novo com o Firebase.'); return; }
+  try {
     let perm = null;
     try { perm = await PushNotifications.requestPermissions(); } catch {}
-    if (perm && perm.receive === 'denied') return;
+    if (perm && perm.receive === 'denied') {
+      alert('Notificações bloqueadas no celular.\nAtive em: Configurações → Apps → TMX → Notificações.\nDepois volte aqui e toque no botão de novo.');
+      return;
+    }
     await PushNotifications.register();
-  } catch (e) { console.warn('fcm:', e.message); }
+    // Espera o token chegar ao servidor (o evento "registration" envia).
+    for (let i = 0; i < 15; i++) {
+      await new Promise(r => setTimeout(r, 1000));
+      try {
+        const st = await api('/api/push/status');
+        if (st.fcmRegistered) { hideFcmButton(); alert('Notificações ativadas neste aparelho.'); return; }
+      } catch {}
+    }
+    alert('Não consegui ativar agora. Confira a internet e toque no botão de novo.');
+  } catch (e) { console.warn('fcm:', e.message); alert('Não consegui ativar agora. Tente de novo.'); }
 }
 // Botão de baixar/instalar: funciona já na tela de login, antes do login.
 // (setupPWA só roda depois do login, por isso a instalação fica separada.)
