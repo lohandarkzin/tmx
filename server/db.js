@@ -132,6 +132,13 @@ CREATE TABLE IF NOT EXISTS push_subscriptions(
   auth TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- Push nativo (Firebase/FCM) para o APK: um token por aparelho.
+CREATE TABLE IF NOT EXISTS fcm_tokens(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages(channel_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_messages_dm ON messages(dm_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_messages_user ON messages(user_id);

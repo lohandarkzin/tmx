@@ -138,6 +138,25 @@ O **login é o mesmo do site** (usuário e senha), nada muda para entrar.
 3. Aguarde o redeploy. Sem essas variáveis o push fica desativado e o
    TMX continua funcionando normalmente (só não notifica com o app fechado).
 
+### Notificações push no APK — Firebase/FCM
+
+O WebView do Android não tem Push API, então o Web Push acima **não
+funciona dentro do APK**. Para notificar no aplicativo, o TMX usa o
+Firebase Cloud Messaging (FCM) — o APK já vem com o plugin e registra o
+token do aparelho sozinho ao entrar (`POST /api/push/fcm-token`).
+
+1. No Firebase (console.firebase.google.com), no projeto do app, vá em
+   **Configurações do projeto → Contas de serviço → Gerar nova chave
+   privada** e baixe o JSON da conta de serviço.
+2. No Railway, em **Variables** do serviço TMX, adicione:
+   - `FIREBASE_SERVICE_ACCOUNT_JSON` = o JSON inteiro da conta de
+     serviço (cole numa linha só). Alternativa: coloque o arquivo JSON
+     no volume e use `FIREBASE_SERVICE_ACCOUNT_PATH=/app/data/firebase-service-account.json`.
+3. Aguarde o redeploy. Sem essa variável o servidor continua funcionando
+   normalmente com o Web Push — o FCM só é ignorado (log no boot).
+   Quem estiver no APK sem o FCM configurado não recebe notificação;
+   quem estiver no navegador/PWA continua recebendo pelo Web Push.
+
 ### Como funcionam as notificações
 
 - Ao abrir o app no celular pela primeira vez, o navegador pede permissão
@@ -154,7 +173,8 @@ O **login é o mesmo do site** (usuário e senha), nada muda para entrar.
 - Tocando na notificação, o TMX abre na conversa certa.
 
 Endpoints: `GET /api/push/vapid-key`, `GET /api/push/status`,
-`POST /api/push/subscribe`, `POST /api/push/unsubscribe`.
+`POST /api/push/subscribe`, `POST /api/push/unsubscribe`,
+`POST /api/push/fcm-token`, `POST /api/push/fcm-token/remove`.
 
 ## Estrutura de pastas
 

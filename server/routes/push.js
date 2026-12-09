@@ -1,8 +1,8 @@
-// TMX — rotas de notificações push (Web Push / VAPID).
+// TMX — rotas de notificações push (Web Push / VAPID + FCM nativo).
 const express = require('express');
 const { db } = require('../db');
 const { requireAuth } = require('../auth');
-const { isPushConfigured, vapidPublicKey } = require('../push');
+const { isPushConfigured, vapidPublicKey, isFcmConfigured } = require('../push');
 const router = express.Router();
 
 function notConfigured(res) {
@@ -18,8 +18,9 @@ router.get('/vapid-key', requireAuth, (req, res) => {
 // GET /api/push/status — push configurado? usuário tem inscrição ativa?
 router.get('/status', requireAuth, (req, res) => {
   const count = db.prepare('SELECT COUNT(*) c FROM push_subscriptions WHERE user_id=?').get(req.user.id).c;
+  const fcmCount = db.prepare('SELECT COUNT(*) c FROM fcm_tokens WHERE user_id=?').get(req.user.id).c;
   const user = db.prepare('SELECT notification_push FROM users WHERE id=?').get(req.user.id);
-  res.json({ configured: isPushConfigured(), subscribed: count > 0, enabled: user ? user.notification_push !== 0 : true });
+  res.json({ configured: isPushConfigured(), subscribed: count > 0, enabled: user ? user.notification_push !== 0 : true, fcmConfigured: isFcmConfigured(), fcmRegistered: fcmCount > 0 });
 });
 
 // POST /api/push/subscribe — salva/atualiza a inscrição do usuário logado
@@ -38,6 +39,27 @@ router.post('/unsubscribe', requireAuth, (req, res) => {
   const endpoint = req.body.endpoint;
   if (endpoint) db.prepare('DELETE FROM push_subscriptions WHERE endpoint=? AND user_id=?').run(endpoint, req.user.id);
   else db.prepare('DELETE FROM push_subscriptions WHERE user_id=?').run(req.user.id);
+  res.json({ ok: true });
+});
+
+// POST /api/push/fcm-token — salva/atualiza o token FCM do APK do usuário
+// logado (um token por aparelho; o mesmo token muda de dono se o usuário
+// trocar de conta). O FCM não precisa estar configurado no servidor para
+// guardar o token: o envio só acontece quando houver credencial.
+router.post('/fcm-token', requireAuth, (req, res) => {
+  const token = typeof req.body.token === 'string' ? req.body.token.trim() : '';
+  if (!token || token.length < 10 || token.length > 4096) {
+    return res.status(400).json({ error: 'Token FCM inválido' });
+  }
+  db.prepare('INSERT INTO fcm_tokens(user_id,token) VALUES(?,?) ON CONFLICT(token) DO UPDATE SET user_id=excluded.user_id').run(req.user.id, token);
+  res.json({ ok: true });
+});
+
+// POST /api/push/fcm-token/remove — remove o token FCM (logout/desinstalar)
+router.post('/fcm-token/remove', requireAuth, (req, res) => {
+  const token = typeof req.body.token === 'string' ? req.body.token.trim() : '';
+  if (token) db.prepare('DELETE FROM fcm_tokens WHERE token=? AND user_id=?').run(token, req.user.id);
+  else db.prepare('DELETE FROM fcm_tokens WHERE user_id=?').run(req.user.id);
   res.json({ ok: true });
 });
 

@@ -173,6 +173,36 @@ async function setupPWA() {
     setupPush();
   } catch (e) { console.warn('service worker:', e.message); }
 }
+// Push nativo (Firebase/FCM) — só dentro do APK (Capacitor). No navegador
+// comum, window.Capacitor não existe e este código não faz nada: o Web Push
+// atual continua valendo lá. No APK, o WebView não tem Push API, então o
+// token FCM é o único caminho para a notificação chegar com o app fechado.
+let fcmTokenSent = null;
+async function setupFcmPush() {
+  try {
+    const Cap = window.Capacitor;
+    if (!Cap || typeof Cap.isNativePlatform !== 'function' || !Cap.isNativePlatform()) return;
+    const PushNotifications = Cap.Plugins && Cap.Plugins.PushNotifications;
+    if (!PushNotifications) { console.warn('fcm: plugin PushNotifications ausente neste APK'); return; }
+    PushNotifications.addListener('registration', async (t) => {
+      try {
+        if (t && t.value && t.value !== fcmTokenSent) {
+          await api('/api/push/fcm-token', { method: 'POST', body: JSON.stringify({ token: t.value }) });
+          fcmTokenSent = t.value;
+        }
+      } catch (e) { console.warn('fcm-token:', e.message); }
+    });
+    PushNotifications.addListener('registrationError', (e) => console.warn('fcm registration:', e && e.error));
+    // App em primeiro plano: a notificação chega por aqui, então atualiza
+    // a conversa aberta na hora (o push de fundo já é mostrado pelo sistema).
+    PushNotifications.addListener('pushNotificationReceived', () => { try { pollNewMessages(); } catch {} });
+    PushNotifications.addListener('pushNotificationActionPerformed', () => { try { if (current) openChat(current.type, current.id); } catch {} });
+    let perm = null;
+    try { perm = await PushNotifications.requestPermissions(); } catch {}
+    if (perm && perm.receive === 'denied') return;
+    await PushNotifications.register();
+  } catch (e) { console.warn('fcm:', e.message); }
+}
 // Botão de baixar/instalar: funciona já na tela de login, antes do login.
 // (setupPWA só roda depois do login, por isso a instalação fica separada.)
 function showInstallButtons() { ['#install-btn', '#download-btn'].forEach(s => { const b = $(s); if (b) b.classList.remove('hidden'); }); }
@@ -208,7 +238,7 @@ setupInstallPrompt();
 function showAuth() { $('#auth-screen').classList.remove('hidden'); $('#app').classList.add('hidden'); }
 async function boot() {
   try {
-    await loadMe(); $('#auth-screen').classList.add('hidden'); $('#app').classList.remove('hidden'); await loadAll(); connectSocket(); setupPWA(); if (channels[0]) openChat('channel', channels[0].id);
+    await loadMe(); $('#auth-screen').classList.add('hidden'); $('#app').classList.remove('hidden'); await loadAll(); connectSocket(); setupPWA(); setupFcmPush(); if (channels[0]) openChat('channel', channels[0].id);
   }
   catch { showAuth(); }
 }
