@@ -73,6 +73,8 @@ function publicMessage(m, viewer) {
       const origIsId = !!(orig.identity_id || orig.identity_name);
       const r = {
         id: orig.id,
+        user_id: orig.user_id,
+        isIdentity: origIsId,
         name: origIsId ? (orig.identity_name || orig.name) : orig.name,
         username: origIsId ? (orig.identity_name || orig.username) : orig.username,
         content: (orig.content || '').slice(0, 120),
@@ -94,11 +96,17 @@ function publicMessage(m, viewer) {
 // Em conversa privada, só o admin vê o nome real: para o usuário comum,
 // a outra pessoa aparece como "Conversa privada" e as próprias mensagens
 // como "Você". Mensagens de canal e identidades não são afetadas.
+// A citação da resposta também é mascarada (usa o user_id da original).
 function maskDmMessage(m, viewer) {
   if (!m || !m.dm_id || !viewer || viewer.role === 'admin') return m;
   if (m.isIdentity || m.identity_id || m.identity_name) return m;
   const mine = m.user_id === viewer.id;
-  return { ...m, name: mine ? 'Você' : 'Conversa privada', username: mine ? viewer.username : 'conversa-privada', color: mine ? userColorFor(viewer) : '#a89ec7' };
+  const out = { ...m, name: mine ? 'Você' : 'Conversa privada', username: mine ? viewer.username : 'conversa-privada', color: mine ? userColorFor(viewer) : '#a89ec7' };
+  if (out.reply_to && !out.reply_to.deleted && !out.reply_to.isIdentity && out.reply_to.user_id) {
+    const origMine = out.reply_to.user_id === viewer.id;
+    out.reply_to = { ...out.reply_to, name: origMine ? 'Você' : 'Conversa privada', username: origMine ? viewer.username : 'conversa-privada', color: origMine ? userColorFor(viewer) : '#a89ec7' };
+  }
+  return out;
 }
 function randomToken() { return crypto.randomBytes(32).toString('hex'); }
 function sha256(s) { return crypto.createHash('sha256').update(s).digest('hex'); }

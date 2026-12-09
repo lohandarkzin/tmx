@@ -66,8 +66,11 @@ router.post('/', requireAuth, (req, res) => {
   if (identity.identity_id) logAdmin(req.user.id, 'send_as_identity', `${identity.identity_name} (msg ${info.lastInsertRowid})`);
   const msg = db.prepare(`${MSG_SQL} AND m.id=?`).get(info.lastInsertRowid);
   const pub = publicMessage(msg, req.user);
-  // broadcast via socket
-  if (global.__tmxEmit) global.__tmxEmit(pub);
+  // broadcast via socket: emite SEM a máscara do remetente, para cada
+  // destinatário receber a sua própria máscara no socket. Se emitisse o
+  // `pub` (mascarado para quem enviou), o admin receberia "Você" nas
+  // mensagens de outra pessoa em DM. O agendador já faz assim.
+  if (global.__tmxEmit) global.__tmxEmit(publicMessage(msg));
   // notificação push (não bloqueia a resposta; falha com elegância)
   try { require('../push').notifyNewMessage(pub).catch(() => {}); } catch {}
   res.status(201).json({ message: pub });
