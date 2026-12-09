@@ -76,7 +76,7 @@ async function sendFcmToToken(token, payload) {
   try {
     const doSend = (access) => fetch(`https://fcm.googleapis.com/v1/projects/${fcm.projectId}/messages`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + access },
-      body: JSON.stringify({ message: { token, notification: { title: payload.title, body: payload.body }, data: { tag: String(payload.tag || 'tmx'), url: String(payload.url || '/') } } }),
+      body: JSON.stringify({ message: { token, notification: { title: payload.title, body: payload.body }, android: { priority: 'high' }, data: { tag: String(payload.tag || 'tmx'), url: String(payload.url || '/') } } }),
     });
     let r = await doSend(await getFcmAccessToken());
     if (r.status === 401) { fcmAccessToken = null; r = await doSend(await getFcmAccessToken()); }
