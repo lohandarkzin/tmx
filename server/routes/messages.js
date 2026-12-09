@@ -1,7 +1,7 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
-const { db, setting, logAdmin, UPLOAD_DIR } = require('../db');
+const { db, setting, logAdmin, UPLOAD_DIR, markRead } = require('../db');
 const { requireAuth } = require('../auth');
 const { sanitizeText, publicMessage } = require('../utils');
 const { resolveIdentityForSend } = require('../identity');
@@ -23,6 +23,10 @@ router.get('/', requireAuth, (req, res) => {
     if (!dm || (dm.user1_id !== req.user.id && dm.user2_id !== req.user.id && req.user.role !== 'admin')) return res.status(403).json({ error: 'Sem acesso a esta conversa' });
     rows = db.prepare(`${MSG_SQL} AND m.dm_id=? ${beforeId ? 'AND m.id<?' : ''} ORDER BY m.id DESC LIMIT ?`).all(...(beforeId ? [req.query.dm_id, beforeId, limit] : [req.query.dm_id, limit]));
   } else return res.status(400).json({ error: 'Informe channel_id ou dm_id' });
+  // Abrir a conversa marca as mensagens como lidas (o selo de não lidas some).
+  const convKey = req.query.channel_id ? 'c' + req.query.channel_id : 'd' + req.query.dm_id;
+  const latest = db.prepare(`SELECT MAX(id) AS id FROM messages WHERE ${req.query.channel_id ? 'channel_id' : 'dm_id'}=? AND deleted_at IS NULL`).get(req.query.channel_id || req.query.dm_id);
+  if (latest && latest.id) markRead(req.user.id, convKey, latest.id);
   res.json({ messages: rows.reverse().map(m => publicMessage(m, req.user)) });
 });
 
@@ -57,6 +61,8 @@ router.post('/', requireAuth, (req, res) => {
     reply_to = orig.id;
   }
   const info = db.prepare('INSERT INTO messages(channel_id,dm_id,user_id,content,image_path,image_view_once,identity_id,identity_name,identity_color,media_type,reply_to) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(channel_id, dm_id, req.user.id, content, image_path, image_view_once, identity.identity_id, identity.identity_name, identity.identity_color, media_type, reply_to);
+  // Quem enviou leu a própria mensagem: marca como lida para ele.
+  markRead(req.user.id, channel_id ? 'c' + channel_id : 'd' + dm_id, info.lastInsertRowid);
   if (identity.identity_id) logAdmin(req.user.id, 'send_as_identity', `${identity.identity_name} (msg ${info.lastInsertRowid})`);
   const msg = db.prepare(`${MSG_SQL} AND m.id=?`).get(info.lastInsertRowid);
   const pub = publicMessage(msg, req.user);

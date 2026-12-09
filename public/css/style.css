@@ -8,6 +8,8 @@ input,select,textarea{background:var(--bg2);color:var(--text);border:1px solid v
 #app{display:flex;height:100vh;height:100dvh}#sidebar{width:280px;background:var(--bg2);border-right:1px solid var(--border);padding:calc(14px + env(safe-area-inset-top,0px)) 14px 14px;overflow-y:auto;display:flex;flex-direction:column;gap:6px}.brand{font-weight:800;font-size:20px;display:flex;align-items:center;gap:8px}.brand-logo{width:32px;height:32px;border-radius:8px}
 #sidebar h3{margin:14px 0 6px;font-size:13px;text-transform:uppercase;color:var(--muted)}
 #channel-list div,#dm-list div,#user-list div{padding:9px 10px;border-radius:8px;cursor:pointer}#channel-list div:hover,#dm-list div:hover{background:var(--msg)}
+#channel-list div,#dm-list div{display:flex;align-items:center;gap:6px}
+.unread-badge{margin-left:auto;background:#ef4444;color:#fff;font-size:11px;font-weight:700;min-width:20px;height:20px;padding:0 6px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
 #channel-list div.active,#dm-list div.active{background:var(--accent);color:#fff}
 .side-footer{margin-top:auto;display:flex;flex-direction:column;gap:6px}.side-footer button{background:var(--msg);color:var(--text)}
 #main{flex:1;display:flex;flex-direction:column;min-width:0}.fcm-banner{display:block;width:100%;padding:12px;font-size:16px;font-weight:700;border-radius:0;background:linear-gradient(135deg,#7c3aed,#9333ea)}#chat-header{padding:calc(14px + env(safe-area-inset-top,0px)) 14px 14px;border-bottom:1px solid var(--border);display:flex;gap:10px;align-items:center;font-weight:700}#menu-btn{display:none}

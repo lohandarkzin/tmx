@@ -36,11 +36,18 @@ async function loadAll() {
   const dm = await api('/api/dms'); dms = dm.dms;
   const us = await api('/api/users'); users = us.users;
   await loadIdentities();
+  // Selo de não lidas vem do servidor (não some ao fechar e abrir o app).
+  unread = {};
+  for (const c of channels) if (c.unread) unread['c' + c.id] = c.unread;
+  for (const d of dms) if (d.unread) unread['d' + d.id] = d.unread;
+  // A conversa aberta não conta como não lida.
+  if (current) unread[(current.type === 'channel' ? 'c' : 'd') + current.id] = 0;
   renderSidebar(); renderUsers();
 }
+function unreadBadge(n) { return n ? ` <span class="unread-badge">${n > 99 ? '99+' : n}</span>` : ''; }
 function renderSidebar() {
-  $('#channel-list').innerHTML = channels.map(c => `<div data-id="${c.id}" data-type="channel" class="${current?.type === 'channel' && current.id === c.id ? 'active' : ''}"># ${esc(c.name)} ${unread['c' + c.id] ? `<b>(${unread['c' + c.id]})</b>` : ''}</div>`).join('') || '<p class="muted">Nenhum canal</p>';
-  $('#dm-list').innerHTML = dms.map(d => `<div data-id="${d.id}" data-type="dm" class="${current?.type === 'dm' && current.id === d.id ? 'active' : ''}">${d.other.online ? '🟢' : '⚫'} ${me?.role === 'admin' ? esc(d.other.name) : 'Conversa privada'} ${unread['d' + d.id] ? `<b>(${unread['d' + d.id]})</b>` : ''}</div>`).join('') || '<p class="muted">Sem conversas</p>';
+  $('#channel-list').innerHTML = channels.map(c => `<div data-id="${c.id}" data-type="channel" class="${current?.type === 'channel' && current.id === c.id ? 'active' : ''}"># ${esc(c.name)}${unreadBadge(unread['c' + c.id])}</div>`).join('') || '<p class="muted">Nenhum canal</p>';
+  $('#dm-list').innerHTML = dms.map(d => `<div data-id="${d.id}" data-type="dm" class="${current?.type === 'dm' && current.id === d.id ? 'active' : ''}">${d.other.online ? '🟢' : '⚫'} ${me?.role === 'admin' ? esc(d.other.name) : 'Conversa privada'}${unreadBadge(unread['d' + d.id])}</div>`).join('') || '<p class="muted">Sem conversas</p>';
   document.querySelectorAll('#channel-list div[data-id],#dm-list div[data-id]').forEach(el => el.onclick = () => openChat(el.dataset.type, +el.dataset.id));
 }
 function renderUsers() {

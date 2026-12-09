@@ -1,5 +1,5 @@
 const express = require('express');
-const { db, setting } = require('../db');
+const { db, setting, unreadCount } = require('../db');
 const { requireAuth } = require('../auth');
 const { publicUser, toISO } = require('../utils');
 const router = express.Router();
@@ -13,7 +13,7 @@ router.get('/', requireAuth, (req, res) => {
     // Só o admin vê o nome da outra pessoa na conversa privada.
     if (req.user.role !== 'admin') otherPub.name = 'Conversa privada';
     const last = db.prepare('SELECT content, created_at FROM messages WHERE dm_id=? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1').get(d.id);
-    return { id: d.id, other: otherPub, last_message: last?.content || '', last_at: toISO(last?.created_at || d.created_at) };
+    return { id: d.id, other: otherPub, last_message: last?.content || '', last_at: toISO(last?.created_at || d.created_at), unread: unreadCount(req.user.id, 'd' + d.id, 'dm_id=?', [d.id]) };
   });
   res.json({ dms: list });
 });

@@ -140,6 +140,12 @@ CREATE TABLE IF NOT EXISTS fcm_tokens(
   token TEXT NOT NULL UNIQUE,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS last_reads(
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  conv TEXT NOT NULL,
+  last_message_id INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(user_id, conv)
+);
 CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages(channel_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_messages_dm ON messages(dm_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_messages_user ON messages(user_id);
@@ -236,4 +242,20 @@ function seedAdmin() {
 }
 const generatedAdminPassword = seedAdmin();
 
-module.exports = { db, setting, setSetting, logAdmin, generatedAdminPassword, DATA_DIR, UPLOAD_DIR };
+module.exports = { db, setting, setSetting, logAdmin, generatedAdminPassword, DATA_DIR, UPLOAD_DIR, markRead, unreadCount };
+
+// Última mensagem lida por usuário em cada conversa (conv: 'c<id>' canal,
+// 'd<id>' DM). Serve para o selo de não lidas na barra lateral.
+function markRead(userId, conv, msgId) {
+  if (!userId || !conv || !msgId) return;
+  db.prepare(`INSERT INTO last_reads(user_id,conv,last_message_id) VALUES(?,?,?)
+    ON CONFLICT(user_id,conv) DO UPDATE SET last_message_id=MAX(last_message_id,excluded.last_message_id)`).run(userId, conv, msgId);
+}
+// Quantas mensagens o usuário ainda não leu numa conversa (sem as próprias,
+// sem as apagadas, só depois da última lida).
+function unreadCount(userId, conv, whereSql, whereParams) {
+  const lr = db.prepare('SELECT last_message_id FROM last_reads WHERE user_id=? AND conv=?').get(userId, conv);
+  const since = lr ? lr.last_message_id : 0;
+  const row = db.prepare(`SELECT COUNT(*) c FROM messages WHERE deleted_at IS NULL AND user_id!=? AND id>? AND ${whereSql}`).get(userId, since, ...whereParams);
+  return row ? row.c : 0;
+}

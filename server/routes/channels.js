@@ -1,5 +1,5 @@
 const express = require('express');
-const { db, logAdmin } = require('../db');
+const { db, logAdmin, unreadCount } = require('../db');
 const { requireAuth, requireAdmin } = require('../auth');
 const { sanitizeText } = require('../utils');
 const router = express.Router();
@@ -13,7 +13,8 @@ router.get('/', requireAuth, (req, res) => {
   const all = db.prepare('SELECT * FROM channels ORDER BY id').all();
   const list = all.filter(c => canAccess(req.user, c)).map(c => ({
     ...c, is_private: !!c.is_private,
-    members: db.prepare('SELECT user_id FROM channel_members WHERE channel_id=?').all(c.id).map(r => r.user_id)
+    members: db.prepare('SELECT user_id FROM channel_members WHERE channel_id=?').all(c.id).map(r => r.user_id),
+    unread: unreadCount(req.user.id, 'c' + c.id, 'channel_id=?', [c.id]),
   }));
   res.json({ channels: list });
 });
