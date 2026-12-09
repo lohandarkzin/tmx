@@ -154,6 +154,14 @@ addColumn('scheduled_messages', 'identity_id', 'INTEGER REFERENCES identities(id
 addColumn('scheduled_messages', 'identity_name', 'TEXT');
 addColumn('scheduled_messages', 'identity_color', 'TEXT');
 addColumn('users', 'notification_push', 'INTEGER NOT NULL DEFAULT 1');
+addColumn('users', 'color', 'TEXT');
+// Usuários antigos sem cor ganham uma cor da paleta pelo id.
+try {
+  const { USER_COLORS } = require('./utils');
+  for (const u of db.prepare('SELECT id FROM users WHERE color IS NULL OR color=?').all('')) {
+    db.prepare('UPDATE users SET color=? WHERE id=?').run(USER_COLORS[(u.id - 1) % USER_COLORS.length], u.id);
+  }
+} catch (e) { console.error('[TMX] migração users.color:', e.message); }
 
 function setting(key, def) {
   const row = db.prepare('SELECT value FROM settings WHERE key=?').get(key);
@@ -189,7 +197,7 @@ function seedAdmin() {
     password = generated;
   }
   const hash = bcrypt.hashSync(password, 10);
-  db.prepare('INSERT INTO users(name,username,email,password_hash,role,must_change_password) VALUES(?,?,?,?,?,1)').run('Administrador', username, email, hash, 'admin');
+  db.prepare('INSERT INTO users(name,username,email,password_hash,role,must_change_password,color) VALUES(?,?,?,?,?,1,?)').run('Administrador', username, email, hash, 'admin', '#7c3aed');
   if (generated) {
     console.log('\n============================================================');
     console.log('[TMX] ADMIN INICIAL CRIADO (senha gerada — aparece UMA VEZ)');

@@ -2,7 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const { db, setting, setSetting, logAdmin } = require('../db');
 const { requireAuth, requireAdmin } = require('../auth');
-const { sanitizeText, isValidUsername, isValidEmail, isValidPassword, toISO, publicUser } = require('../utils');
+const { sanitizeText, isValidUsername, isValidEmail, isValidPassword, isValidColor, USER_COLORS, toISO, publicUser } = require('../utils');
 const router = express.Router();
 router.use(requireAuth, requireAdmin);
 
@@ -23,6 +23,8 @@ router.post('/users', (req, res) => {
   const email = emailRaw && isValidEmail(emailRaw) ? emailRaw : `${username}@tmx.local`;
   if (db.prepare('SELECT id FROM users WHERE username=? OR email=?').get(username, email)) return res.status(409).json({ error: emailRaw ? 'Usuário ou e-mail já existe' : 'Usuário já existe' });
   const info = db.prepare('INSERT INTO users(name,username,email,password_hash,role,allow_dm) VALUES(?,?,?,?,?,?)').run(name, username, email, bcrypt.hashSync(password, 10), role, req.body.allow_dm === false ? 0 : 1);
+  const color = isValidColor(req.body.color) ? req.body.color : USER_COLORS[(info.lastInsertRowid - 1) % USER_COLORS.length];
+  db.prepare('UPDATE users SET color=? WHERE id=?').run(color, info.lastInsertRowid);
   for (const c of db.prepare('SELECT id FROM channels WHERE is_private=0').all()) db.prepare('INSERT OR IGNORE INTO channel_members(channel_id,user_id) VALUES(?,?)').run(c.id, info.lastInsertRowid);
   logAdmin(req.user.id, 'create_user', username);
   res.status(201).json({ user: publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(info.lastInsertRowid)) });
@@ -32,6 +34,7 @@ router.put('/users/:id', (req, res) => {
   if (!u) return res.status(404).json({ error: 'Usuário não encontrado' });
   if (req.body.name) db.prepare('UPDATE users SET name=? WHERE id=?').run(sanitizeText(req.body.name, 100), u.id);
   if (req.body.username && isValidUsername(req.body.username)) db.prepare('UPDATE users SET username=? WHERE id=?').run(req.body.username, u.id);
+  if (req.body.color && isValidColor(req.body.color)) db.prepare('UPDATE users SET color=? WHERE id=?').run(req.body.color, u.id);
   if (req.body.role === 'admin' || req.body.role === 'user') db.prepare('UPDATE users SET role=? WHERE id=?').run(req.body.role, u.id);
   if (req.body.allow_dm !== undefined) db.prepare('UPDATE users SET allow_dm=? WHERE id=?').run(req.body.allow_dm ? 1 : 0, u.id);
   if (req.body.password && isValidPassword(req.body.password)) db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(bcrypt.hashSync(req.body.password, 10), u.id);

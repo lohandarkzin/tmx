@@ -37,7 +37,7 @@ function renderSidebar() {
   document.querySelectorAll('#channel-list div[data-id],#dm-list div[data-id]').forEach(el => el.onclick = () => openChat(el.dataset.type, +el.dataset.id));
 }
 function renderUsers() {
-  $('#user-list').innerHTML = users.map(u => `<div>${u.online ? '🟢' : '⚫'} ${esc(u.name)} <small class="muted">@${esc(u.username)}${u.role === 'admin' ? ' • ADM' : ''}${!u.online && u.last_seen ? '<br>último acesso: ' + new Date(u.last_seen).toLocaleString('pt-BR') : ''}</small> <button data-dm="${u.id}" style="padding:2px 6px">DM</button></div>`).join('');
+  $('#user-list').innerHTML = users.map(u => `<div><span class="avatar-circle" style="background:${u.color || '#7c3aed'}">${esc((u.name || '?')[0].toUpperCase())}</span> ${u.online ? '🟢' : '⚫'} ${esc(u.name)} <small class="muted">@${esc(u.username)}${u.role === 'admin' ? ' • ADM' : ''}${!u.online && u.last_seen ? '<br>último acesso: ' + new Date(u.last_seen).toLocaleString('pt-BR') : ''}</small> <button data-dm="${u.id}" style="padding:2px 6px">DM</button></div>`).join('');
   document.querySelectorAll('[data-dm]').forEach(b => b.onclick = async () => { try { const { dm } = await api('/api/dms', { method: 'POST', body: JSON.stringify({ user_id: +b.dataset.dm }) }); await loadAll(); openChat('dm', dm.id); } catch (e) { alert(e.message); } });
 }
 async function openChat(type, id) {
@@ -77,7 +77,7 @@ function addMessage(m, scroll = true) {
   }
   const who = m.isIdentity
     ? `<span class="identity-badge" style="background:${esc(m.identityColor || '#7c3aed')}">${esc(m.name || m.username)}</span>${me.role === 'admin' && m.realSenderName ? ` <small class="muted">(enviado por ${esc(m.realSenderName)})</small>` : ''}`
-    : (current?.type === 'dm' && me.role !== 'admin' ? (m.user_id === me.id ? 'Você' : 'Conversa privada') : esc(m.name || m.username));
+    : (current?.type === 'dm' && me.role !== 'admin' ? (m.user_id === me.id ? 'Você' : 'Conversa privada') : `<span style="color:${esc(m.color || '#fff')};font-weight:700">${esc(m.name || m.username)}</span>`);
   div.innerHTML = `<div class="meta">${who} <span class="time">${new Date(m.created_at).toLocaleString('pt-BR')}</span>${(me.role === 'admin' || m.user_id === me.id) ? `<span class="del" data-del="${m.id}">🗑️ excluir</span>` : ''}</div><div>${esc(m.content).replace(/@(\w+)/g, '<b>@$1</b>')}</div>${img}`;
   $('#messages').appendChild(div);
   div.querySelector('[data-del]')?.addEventListener('click', async () => { if (confirm('Excluir esta mensagem?')) { try { await api('/api/messages/' + m.id, { method: 'DELETE' }); div.remove(); } catch (e) { alert(e.message); } } });

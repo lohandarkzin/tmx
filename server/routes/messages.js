@@ -7,7 +7,7 @@ const { sanitizeText, publicMessage } = require('../utils');
 const { resolveIdentityForSend } = require('../identity');
 const { canAccess } = require('./channels');
 const router = express.Router();
-const MSG_SQL = `SELECT m.*, u.username, u.name, u.avatar FROM messages m JOIN users u ON u.id=m.user_id WHERE m.deleted_at IS NULL`;
+const MSG_SQL = `SELECT m.*, u.username, u.name, u.avatar, u.color FROM messages m JOIN users u ON u.id=m.user_id WHERE m.deleted_at IS NULL`;
 
 // GET /api/messages?channel_id=&dm_id=&limit=50&before_id=
 router.get('/', requireAuth, (req, res) => {

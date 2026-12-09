@@ -20,6 +20,9 @@ router.post('/register', (req, res) => {
     return res.status(409).json({ error: emailRaw ? 'Usuário ou e-mail já cadastrado' : 'Usuário já cadastrado' });
   const hash = bcrypt.hashSync(password, 10);
   const info = db.prepare('INSERT INTO users(name,username,email,password_hash,role) VALUES(?,?,?,?,?)').run(name, username, email, hash, 'user');
+  // Cada usuário ganha uma cor própria da paleta.
+  const { USER_COLORS } = require('../utils');
+  db.prepare('UPDATE users SET color=? WHERE id=?').run(USER_COLORS[(info.lastInsertRowid - 1) % USER_COLORS.length], info.lastInsertRowid);
   const user = db.prepare('SELECT * FROM users WHERE id=?').get(info.lastInsertRowid);
   // acesso automático aos canais públicos
   for (const c of db.prepare('SELECT id FROM channels WHERE is_private=0').all())

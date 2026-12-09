@@ -9,6 +9,13 @@ function sanitizeText(s, max = 5000) {
 function isValidUsername(u) { return /^[a-zA-Z0-9_.-]{3,30}$/.test(u || ''); }
 function isValidEmail(e) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e || ''); }
 function isValidPassword(p) { return typeof p === 'string' && p.length >= 6; }
+function isValidColor(c) { return /^#[0-9a-fA-F]{6}$/.test(c || ''); }
+// Cores dos usuários: cada usuário tem uma cor própria (avatar e nome no chat).
+const USER_COLORS = ['#ef4444', '#f97316', '#f59e0b', '#84cc16', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6', '#8b5cf6', '#d946ef', '#ec4899', '#f43f5e'];
+function userColorFor(u) {
+  if (u && isValidColor(u.color)) return u.color;
+  return USER_COLORS[(((u && u.id) || 1) - 1) % USER_COLORS.length];
+}
 // O banco guarda datas em UTC como "AAAA-MM-DD HH:MM:SS" (datetime('now')).
 // O navegador interpreta esse formato como hora LOCAL, o que adiantava o
 // horário em 3h no Brasil. Convertendo para ISO com "Z", o navegador mostra
@@ -20,7 +27,7 @@ function toISO(v) {
 }
 function publicUser(u) {
   if (!u) return null;
-  return { id: u.id, name: u.name, username: u.username, email: (u.email && !u.email.endsWith('@tmx.local')) ? u.email : null, avatar: u.avatar || null, role: u.role, blocked: !!u.blocked, allow_dm: !!u.allow_dm, created_at: toISO(u.created_at), last_seen: toISO(u.last_seen), theme: u.theme, must_change_password: !!u.must_change_password, notification_push: u.notification_push !== 0 };
+  return { id: u.id, name: u.name, username: u.username, email: (u.email && !u.email.endsWith('@tmx.local')) ? u.email : null, avatar: u.avatar || null, color: userColorFor(u), role: u.role, blocked: !!u.blocked, allow_dm: !!u.allow_dm, created_at: toISO(u.created_at), last_seen: toISO(u.last_seen), theme: u.theme, must_change_password: !!u.must_change_password, notification_push: u.notification_push !== 0 };
 }
 function publicMessage(m, viewer) {
   if (!m) return null;
@@ -37,6 +44,7 @@ function publicMessage(m, viewer) {
     image_view_once: !!m.image_view_once, viewed_by: viewedBy, viewed_at: toISO(m.viewed_at),
     created_at: toISO(m.created_at), edited_at: toISO(m.edited_at), deleted_at: toISO(m.deleted_at),
     isIdentity, identityName: m.identity_name || null, identityColor: m.identity_color || null,
+    color: userColorFor({ id: m.user_id, color: m.color }),
   };
   // O remetente real só é revelado para quem lê sendo admin.
   if (isIdentity && viewer && viewer.role === 'admin') out.realSenderName = m.name;
@@ -49,8 +57,8 @@ function maskDmMessage(m, viewer) {
   if (!m || !m.dm_id || !viewer || viewer.role === 'admin') return m;
   if (m.isIdentity || m.identity_id || m.identity_name) return m;
   const mine = m.user_id === viewer.id;
-  return { ...m, name: mine ? 'Você' : 'Conversa privada', username: mine ? viewer.username : 'conversa-privada' };
+  return { ...m, name: mine ? 'Você' : 'Conversa privada', username: mine ? viewer.username : 'conversa-privada', color: mine ? userColorFor(viewer) : '#a89ec7' };
 }
 function randomToken() { return crypto.randomBytes(32).toString('hex'); }
 function sha256(s) { return crypto.createHash('sha256').update(s).digest('hex'); }
-module.exports = { escapeHtml, sanitizeText, isValidUsername, isValidEmail, isValidPassword, toISO, publicUser, publicMessage, maskDmMessage, randomToken, sha256 };
+module.exports = { escapeHtml, sanitizeText, isValidUsername, isValidEmail, isValidPassword, isValidColor, USER_COLORS, userColorFor, toISO, publicUser, publicMessage, maskDmMessage, randomToken, sha256 };
