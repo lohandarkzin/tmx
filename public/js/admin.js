@@ -44,6 +44,12 @@ async function openAdmin() {
     <p class="muted">Última limpeza: ${s.cleanup_last_run || 'nunca'}</p>
     <button id="set-save">Salvar configurações</button> <button id="clean-run">Rodar limpeza agora</button>
     <h3>Logs administrativos</h3><table>${dash.logs.map(l => `<tr><td>${new Date(l.created_at).toLocaleString('pt-BR')}</td><td>${l.action}</td><td>${l.details || ''}</td></tr>`).join('')}</table>`;
+    // O seletor de cor do novo nome já vem com uma cor diferente das existentes.
+    const PALETTE = ['#ef4444', '#f97316', '#f59e0b', '#84cc16', '#22c55e', '#14b8a6', '#06b6d4', '#3b82f6', '#8b5cf6', '#d946ef', '#ec4899', '#f43f5e'];
+    const usedColors = {};
+    idents.identities.forEach(i => { const c = String(i.color).toLowerCase(); usedColors[c] = (usedColors[c] || 0) + 1; });
+    const suggested = PALETTE.slice().sort((a, b) => (usedColors[a] || 0) - (usedColors[b] || 0))[0];
+    const niColor = $('#ni-color'); if (niColor) niColor.value = suggested;
     document.querySelectorAll('[data-quick]').forEach(b => b.onclick = () => { const d = new Date(Date.now() + (+b.dataset.quick) * 60000); const p = n => String(n).padStart(2, '0'); $('#sch-datetime').value = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; });
     $('#ni-save').onclick = async () => { try { await apiA('/api/admin/identities', { method: 'POST', body: JSON.stringify({ name: $('#ni-name').value, color: $('#ni-color').value }) }); openAdmin(); } catch (e) { $('#ni-msg').textContent = e.message; } };
     document.querySelectorAll('[data-editident]').forEach(b => b.onclick = async () => { const n = prompt('Novo nome:', b.dataset.n); if (n === null) return; const c = prompt('Nova cor (#RRGGBB):', b.dataset.c); try { await apiA('/api/admin/identities/' + b.dataset.editident, { method: 'PUT', body: JSON.stringify({ name: n, ...(c ? { color: c } : {}) }) }); openAdmin(); } catch (e) { alert(e.message); } });

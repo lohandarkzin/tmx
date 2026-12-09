@@ -16,6 +16,17 @@ function userColorFor(u) {
   if (u && isValidColor(u.color)) return u.color;
   return USER_COLORS[(((u && u.id) || 1) - 1) % USER_COLORS.length];
 }
+// A cor da paleta menos usada entre as cores já existentes.
+function leastUsedColor(usedColors) {
+  const counts = {};
+  for (const c of usedColors || []) counts[String(c).toLowerCase()] = (counts[String(c).toLowerCase()] || 0) + 1;
+  let best = USER_COLORS[0], bestCount = Infinity;
+  for (const c of USER_COLORS) {
+    const n = counts[c] || 0;
+    if (n < bestCount) { best = c; bestCount = n; }
+  }
+  return best;
+}
 // O banco guarda datas em UTC como "AAAA-MM-DD HH:MM:SS" (datetime('now')).
 // O navegador interpreta esse formato como hora LOCAL, o que adiantava o
 // horário em 3h no Brasil. Convertendo para ISO com "Z", o navegador mostra
@@ -61,4 +72,4 @@ function maskDmMessage(m, viewer) {
 }
 function randomToken() { return crypto.randomBytes(32).toString('hex'); }
 function sha256(s) { return crypto.createHash('sha256').update(s).digest('hex'); }
-module.exports = { escapeHtml, sanitizeText, isValidUsername, isValidEmail, isValidPassword, isValidColor, USER_COLORS, userColorFor, toISO, publicUser, publicMessage, maskDmMessage, randomToken, sha256 };
+module.exports = { escapeHtml, sanitizeText, isValidUsername, isValidEmail, isValidPassword, isValidColor, USER_COLORS, userColorFor, leastUsedColor, toISO, publicUser, publicMessage, maskDmMessage, randomToken, sha256 };

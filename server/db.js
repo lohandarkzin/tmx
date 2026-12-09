@@ -162,6 +162,21 @@ try {
     db.prepare('UPDATE users SET color=? WHERE id=?').run(USER_COLORS[(u.id - 1) % USER_COLORS.length], u.id);
   }
 } catch (e) { console.error('[TMX] migração users.color:', e.message); }
+// Nomes cadastrados que ficaram todos com a cor padrão roxa ganham cores
+// diferentes (só os repetidos com '#7c3aed'; cores escolhidas não mudam).
+try {
+  const { leastUsedColor } = require('./utils');
+  const used = [];
+  for (const ident of db.prepare('SELECT id, color FROM identities ORDER BY id').all()) {
+    if (ident.color === '#7c3aed' && used.includes('#7c3aed')) {
+      const c = leastUsedColor(used);
+      db.prepare('UPDATE identities SET color=? WHERE id=?').run(c, ident.id);
+      used.push(c);
+    } else {
+      used.push(ident.color);
+    }
+  }
+} catch (e) { console.error('[TMX] migração identities.color:', e.message); }
 
 function setting(key, def) {
   const row = db.prepare('SELECT value FROM settings WHERE key=?').get(key);

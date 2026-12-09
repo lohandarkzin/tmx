@@ -2,7 +2,7 @@
 const express = require('express');
 const { db, logAdmin } = require('../db');
 const { requireAuth, requireAdmin } = require('../auth');
-const { sanitizeText } = require('../utils');
+const { sanitizeText, leastUsedColor } = require('../utils');
 const { isValidColor } = require('../identity');
 const router = express.Router();
 router.use(requireAuth, requireAdmin);
@@ -13,9 +13,9 @@ router.get('/', (req, res) => {
 
 router.post('/', (req, res) => {
   const name = sanitizeText(req.body.name, 50);
-  const color = req.body.color || '#7c3aed';
   if (!name) return res.status(400).json({ error: 'Nome obrigatório' });
-  if (!isValidColor(color)) return res.status(400).json({ error: 'Cor inválida. Use formato #RRGGBB.' });
+  // Sem cor escolhida, cada nome novo ganha uma cor diferente das existentes.
+  const color = isValidColor(req.body.color) ? req.body.color : leastUsedColor(db.prepare('SELECT color FROM identities').all().map(r => r.color));
   const info = db.prepare('INSERT INTO identities(name,color,created_by) VALUES(?,?,?)').run(name, color, req.user.id);
   logAdmin(req.user.id, 'create_identity', name);
   res.status(201).json({ identity: db.prepare('SELECT * FROM identities WHERE id=?').get(info.lastInsertRowid) });
