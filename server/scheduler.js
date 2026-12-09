@@ -16,7 +16,9 @@ function processScheduled() {
       const info = db.prepare('INSERT INTO messages(channel_id,dm_id,user_id,content,identity_id,identity_name,identity_color) VALUES(?,?,?,?,?,?,?)').run(s.channel_id, s.dm_id, s.user_id, s.content, s.identity_id || null, s.identity_name || null, s.identity_color || null);
       db.prepare("UPDATE scheduled_messages SET status='sent', sent_at=datetime('now') WHERE id=?").run(s.id);
       const msg = db.prepare(`SELECT m.*, u.username, u.name, u.avatar FROM messages m JOIN users u ON u.id=m.user_id WHERE m.id=?`).get(info.lastInsertRowid);
-      if (global.__tmxEmit) global.__tmxEmit(publicMessage(msg));
+      const pub = publicMessage(msg);
+      if (global.__tmxEmit) global.__tmxEmit(pub);
+      try { require('./push').notifyNewMessage(pub).catch(() => {}); } catch {}
       console.log(`[TMX] Mensagem agendada ${s.id} enviada`);
     } catch (e) {
       db.prepare("UPDATE scheduled_messages SET status='failed' WHERE id=?").run(s.id);

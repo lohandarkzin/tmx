@@ -1,0 +1,116 @@
+// TMX — notificações push (Web Push com VAPID).
+// Sem VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY configuradas, o push fica
+// desativado e todas as funções viram no-op (nada quebra).
+const { db } = require('./db');
+let webpush = null;
+let configured = false;
+try {
+  const pub = process.env.VAPID_PUBLIC_KEY || '';
+  const priv = process.env.VAPID_PRIVATE_KEY || '';
+  if (pub && priv) {
+    webpush = require('web-push');
+    webpush.setVapidDetails(process.env.VAPID_SUBJECT || 'mailto:admin@tmx.local', pub, priv);
+    configured = true;
+    console.log('[TMX] Notificações push ativadas (VAPID configurado)');
+  } else {
+    console.log('[TMX] Notificações push desativadas: configure VAPID_PUBLIC_KEY e VAPID_PRIVATE_KEY');
+  }
+} catch (e) { console.error('[TMX] push indisponível:', e.message); }
+
+function isPushConfigured() { return configured; }
+function vapidPublicKey() { return process.env.VAPID_PUBLIC_KEY || ''; }
+
+function userWantsPush(userId) {
+  const row = db.prepare('SELECT notification_push FROM users WHERE id=?').get(userId);
+  return row ? row.notification_push !== 0 : true;
+}
+
+async function sendToSubscription(sub, payload) {
+  try {
+    await webpush.sendNotification(
+      { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+      JSON.stringify(payload)
+    );
+    return true;
+  } catch (e) {
+    // Inscrição expirada ou inválida (410 Gone / 404): remove do banco.
+    if (e.statusCode === 410 || e.statusCode === 404) {
+      try { db.prepare('DELETE FROM push_subscriptions WHERE endpoint=?').run(sub.endpoint); } catch {}
+      console.log('[TMX] Inscrição push removida (expirada):', sub.endpoint.slice(0, 60));
+    } else {
+      console.error('[TMX] Falha ao enviar push:', e.statusCode || e.message);
+    }
+    return false;
+  }
+}
+
+async function sendPushToUser(userId, payload) {
+  if (!configured) return 0;
+  if (!userWantsPush(userId)) return 0;
+  const subs = db.prepare('SELECT * FROM push_subscriptions WHERE user_id=?').all(userId);
+  let sent = 0;
+  for (const sub of subs) if (await sendToSubscription(sub, payload)) sent++;
+  return sent;
+}
+
+// Destinatários de uma mensagem de canal (público: todos; privado: membros).
+function channelRecipients(channelId, senderId) {
+  const ch = db.prepare('SELECT * FROM channels WHERE id=?').get(channelId);
+  if (!ch) return [];
+  if (ch.is_private) {
+    return db.prepare('SELECT user_id AS id FROM channel_members WHERE channel_id=? AND user_id!=?').all(channelId, senderId).map(r => r.id);
+  }
+  return db.prepare('SELECT id FROM users WHERE id!=? AND blocked=0').all(senderId).map(r => r.id);
+}
+
+function isOnline(userId) {
+  return (global.__tmxOnline || new Set()).has(userId);
+}
+
+// Decide e dispara o push de uma mensagem nova (canal ou DM).
+// pub é o objeto de publicMessage: { channel_id, dm_id, user_id, name, content,
+// image_path, media_type, image_view_once, ... }.
+// Regras: nunca para o remetente; quem já está com a conversa aberta não recebe;
+// quem está online em outra conversa só recebe se for mencionado (@username);
+// quem está offline recebe sempre. Mídia de visualização única nunca vaza conteúdo.
+async function notifyNewMessage(pub) {
+  if (!configured || !pub) return;
+  const { isUserViewing } = require('./socket');
+  const senderId = pub.user_id;
+  let recipients = [];
+  let title = 'TMX';
+  let url = '/';
+  if (pub.channel_id) {
+    recipients = channelRecipients(pub.channel_id, senderId);
+    const ch = db.prepare('SELECT name FROM channels WHERE id=?').get(pub.channel_id);
+    title = `#${ch ? ch.name : 'canal'} — ${pub.name || 'TMX'}`;
+    url = '/';
+  } else if (pub.dm_id) {
+    const dm = db.prepare('SELECT * FROM dms WHERE id=?').get(pub.dm_id);
+    if (!dm) return;
+    recipients = [dm.user1_id === senderId ? dm.user2_id : dm.user1_id];
+    title = pub.name || 'TMX';
+    url = '/';
+  } else return;
+
+  const mentions = new Set([...(pub.content || '').matchAll(/@([\w.-]+)/g)].map(m => m[1].toLowerCase()));
+  const mentionedIds = mentions.size
+    ? db.prepare(`SELECT id, username FROM users WHERE lower(username) IN (${[...mentions].map(() => '?').join(',')})`).all(...mentions).map(r => r.id)
+    : [];
+  let body;
+  if (pub.image_view_once) body = 'Nova mídia';
+  else if (pub.content) body = pub.content.length > 120 ? pub.content.slice(0, 120) + '…' : pub.content;
+  else if (pub.image_path) body = pub.media_type === 'video' ? 'Novo vídeo' : 'Nova foto';
+  else body = 'Nova mensagem';
+
+  const tag = pub.channel_id ? 'channel-' + pub.channel_id : 'dm-' + pub.dm_id;
+  const payload = { title, body, tag, url };
+  for (const uid of recipients) {
+    if (isUserViewing(uid, { channel_id: pub.channel_id, dm_id: pub.dm_id })) continue;
+    const mentioned = mentionedIds.includes(uid);
+    if (isOnline(uid) && !mentioned) continue; // online em outra conversa: só com menção
+    sendPushToUser(uid, payload).catch(() => {});
+  }
+}
+
+module.exports = { isPushConfigured, vapidPublicKey, sendPushToUser, notifyNewMessage };

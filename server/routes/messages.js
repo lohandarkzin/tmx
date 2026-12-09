@@ -53,6 +53,8 @@ router.post('/', requireAuth, (req, res) => {
   const pub = publicMessage(msg, req.user);
   // broadcast via socket
   if (global.__tmxEmit) global.__tmxEmit(pub);
+  // notificação push (não bloqueia a resposta; falha com elegância)
+  try { require('../push').notifyNewMessage(pub).catch(() => {}); } catch {}
   res.status(201).json({ message: pub });
 });
 

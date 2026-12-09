@@ -18,6 +18,7 @@ router.put('/me', requireAuth, (req, res) => {
   if (name) db.prepare('UPDATE users SET name=? WHERE id=?').run(name, req.user.id);
   if (theme === 'dark' || theme === 'light') db.prepare('UPDATE users SET theme=? WHERE id=?').run(theme, req.user.id);
   if (req.body.avatar !== undefined) db.prepare('UPDATE users SET avatar=? WHERE id=?').run(sanitizeText(req.body.avatar, 300) || null, req.user.id);
+  if (req.body.notification_push !== undefined) db.prepare('UPDATE users SET notification_push=? WHERE id=?').run(req.body.notification_push ? 1 : 0, req.user.id);
   const u = db.prepare('SELECT * FROM users WHERE id=?').get(req.user.id);
   res.json({ user: publicUser(u) });
 });

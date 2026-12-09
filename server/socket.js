@@ -75,4 +75,17 @@ function initSocket(server) {
   return io;
 }
 function getIo() { return io; }
-module.exports = { initSocket, getIo, online };
+// O usuário está com esta conversa aberta em algum socket?
+function isUserViewing(userId, { channel_id, dm_id } = {}) {
+  if (!io) return false;
+  const room = channel_id ? 'channel:' + channel_id : dm_id ? 'dm:' + dm_id : null;
+  if (!room) return false;
+  const sockets = io.sockets.adapter.rooms.get(room);
+  if (!sockets) return false;
+  for (const sid of sockets) {
+    const s = io.sockets.sockets.get(sid);
+    if (s && s.userId === userId) return true;
+  }
+  return false;
+}
+module.exports = { initSocket, getIo, online, isUserViewing };

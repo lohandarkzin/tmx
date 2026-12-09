@@ -11,7 +11,7 @@ function isValidEmail(e) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e || '');
 function isValidPassword(p) { return typeof p === 'string' && p.length >= 6; }
 function publicUser(u) {
   if (!u) return null;
-  return { id: u.id, name: u.name, username: u.username, email: u.email, avatar: u.avatar || null, role: u.role, blocked: !!u.blocked, allow_dm: !!u.allow_dm, created_at: u.created_at, last_seen: u.last_seen, theme: u.theme, must_change_password: !!u.must_change_password };
+  return { id: u.id, name: u.name, username: u.username, email: u.email, avatar: u.avatar || null, role: u.role, blocked: !!u.blocked, allow_dm: !!u.allow_dm, created_at: u.created_at, last_seen: u.last_seen, theme: u.theme, must_change_password: !!u.must_change_password, notification_push: u.notification_push !== 0 };
 }
 function publicMessage(m, viewer) {
   if (!m) return null;

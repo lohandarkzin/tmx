@@ -100,11 +100,67 @@ function connectSocket() {
   socket.on('typing', t => { $('#typing').textContent = t.username + ' está digitando…'; setTimeout(() => $('#typing').textContent = '', 2000); });
   setInterval(() => socket.emit('heartbeat'), 30000);
 }
+// PWA + notificações push — registra o service worker, instala o app e
+// assina o push (Web Push/VAPID). Nada quebra se o navegador não suportar.
+let deferredInstallPrompt = null;
+let swRegistration = null;
+function urlBase64ToUint8Array(base64) {
+  const padding = '='.repeat((4 - base64.length % 4) % 4);
+  const b64 = (base64 + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(b64); const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+async function setupPush() {
+  if (!swRegistration || !('PushManager' in window)) return;
+  try {
+    const st = await api('/api/push/status');
+    if (!st.configured) { $('#pf-notif-msg').textContent = 'Notificações push não configuradas no servidor.'; return; }
+    if (!st.enabled) return;
+    if (Notification.permission === 'default') return; // só ativa depois que o usuário permitir
+    if (Notification.permission === 'denied') { $('#pf-notif-msg').textContent = 'Notificações bloqueadas no navegador. Permita nas configurações do site.'; return; }
+    let sub = await swRegistration.pushManager.getSubscription();
+    if (!sub) {
+      const { publicKey } = await api('/api/push/vapid-key');
+      sub = await swRegistration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) });
+    }
+    await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ subscription: sub }) });
+  } catch (e) { console.warn('push:', e.message); }
+}
+async function setupPWA() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    swRegistration = await navigator.serviceWorker.register('/sw.js');
+    setupPush();
+  } catch (e) { console.warn('service worker:', e.message); }
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault(); deferredInstallPrompt = e;
+    $('#install-btn').classList.remove('hidden');
+  });
+  window.addEventListener('appinstalled', () => { $('#install-btn').classList.add('hidden'); deferredInstallPrompt = null; });
+  // iPhone/Safari não tem beforeinstallprompt: mostra o botão com as instruções.
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (isIOS && !isStandalone) $('#install-btn').classList.remove('hidden');
+  if (isStandalone) $('#install-btn').classList.add('hidden');
+}
+$('#install-btn').onclick = async () => {
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  if (isIOS) { alert('Para instalar no iPhone:\n1. Toque no botão Compartilhar do Safari (quadrado com seta).\n2. Toque em "Adicionar à Tela de Início".\n3. Toque em "Adicionar".'); return; }
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    const choice = await deferredInstallPrompt.userChoice;
+    if (choice.outcome === 'accepted') $('#install-btn').classList.add('hidden');
+    deferredInstallPrompt = null;
+  } else {
+    alert('Para instalar no Android:\n1. Abra o menu do Chrome (⋮).\n2. Toque em "Instalar aplicativo" ou "Adicionar à tela inicial".\nSe não aparecer, atualize o Chrome e tente de novo.');
+  }
+};
 // auth
 function showAuth() { $('#auth-screen').classList.remove('hidden'); $('#app').classList.add('hidden'); }
 async function boot() {
   try {
-    await loadMe(); $('#auth-screen').classList.add('hidden'); $('#app').classList.remove('hidden'); await loadAll(); connectSocket(); if (channels[0]) openChat('channel', channels[0].id);
+    await loadMe(); $('#auth-screen').classList.add('hidden'); $('#app').classList.remove('hidden'); await loadAll(); connectSocket(); setupPWA(); if (channels[0]) openChat('channel', channels[0].id);
     const gp = new URLSearchParams(location.search).get('google_photos');
     if (gp === 'connected') { history.replaceState(null, '', location.pathname); alert('Google Fotos conectado! Toque em "Google Fotos" no chat para escolher as fotos.'); }
     if (gp === 'error') { history.replaceState(null, '', location.pathname); alert('Não foi possível conectar o Google Fotos. Tente novamente.'); }
@@ -122,11 +178,26 @@ $('#change-pass-btn').onclick = async () => { try { await api('/api/auth/change-
 $('#logout-btn').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }); location.reload(); };
 $('#theme-btn').onclick = async () => { const t = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'; applyTheme(t); try { await api('/api/users/me', { method: 'PUT', body: JSON.stringify({ theme: t }) }); } catch {} };
 $('#menu-btn').onclick = () => $('#sidebar').classList.toggle('open');
-$('#profile-btn').onclick = () => { $('#pf-name').value = me.name; $('#profile-modal').classList.remove('hidden'); };
+$('#profile-btn').onclick = () => { $('#pf-name').value = me.name; $('#pf-notif').checked = me.notification_push !== false; $('#pf-notif-msg').textContent = ''; $('#profile-modal').classList.remove('hidden'); };
+$('#pf-notif').onchange = async () => {
+  const on = $('#pf-notif').checked;
+  try {
+    await api('/api/users/me', { method: 'PUT', body: JSON.stringify({ notification_push: on }) });
+    me.notification_push = on;
+    if (on && swRegistration && 'PushManager' in window) {
+      if (Notification.permission === 'default') await Notification.requestPermission();
+      await setupPush();
+      $('#pf-notif-msg').textContent = Notification.permission === 'granted' ? 'Notificações ativadas neste aparelho.' : 'Permita as notificações no navegador para receber os avisos.';
+    } else if (!on) {
+      const sub = await swRegistration?.pushManager.getSubscription();
+      if (sub) { await api('/api/push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) }); await sub.unsubscribe(); }
+    }
+  } catch (e) { $('#pf-notif-msg').textContent = e.message; }
+};
 $('#pf-close').onclick = () => $('#profile-modal').classList.add('hidden');
 $('#pf-save').onclick = async () => {
   try {
-    if ($('#pf-name').value) await api('/api/users/me', { method: 'PUT', body: JSON.stringify({ name: $('#pf-name').value, avatar: $('#pf-avatar').value || undefined }) });
+    if ($('#pf-name').value) await api('/api/users/me', { method: 'PUT', body: JSON.stringify({ name: $('#pf-name').value, avatar: $('#pf-avatar').value || undefined, notification_push: $('#pf-notif').checked }) });
     if ($('#pf-new').value) await api('/api/users/me/password', { method: 'PUT', body: JSON.stringify({ currentPassword: $('#pf-current').value, newPassword: $('#pf-new').value }) });
     $('#pf-msg').textContent = 'Perfil atualizado.'; await loadMe(); await loadAll();
   } catch (e) { $('#pf-msg').textContent = e.message; }

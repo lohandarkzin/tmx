@@ -123,6 +123,15 @@ CREATE TABLE IF NOT EXISTS google_oauth_states(
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- Notificações push (Web Push / VAPID): uma inscrição por endpoint.
+CREATE TABLE IF NOT EXISTS push_subscriptions(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  endpoint TEXT NOT NULL UNIQUE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages(channel_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_messages_dm ON messages(dm_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_messages_user ON messages(user_id);
@@ -144,6 +153,7 @@ addColumn('messages', 'media_type', 'TEXT');
 addColumn('scheduled_messages', 'identity_id', 'INTEGER REFERENCES identities(id) ON DELETE SET NULL');
 addColumn('scheduled_messages', 'identity_name', 'TEXT');
 addColumn('scheduled_messages', 'identity_color', 'TEXT');
+addColumn('users', 'notification_push', 'INTEGER NOT NULL DEFAULT 1');
 
 function setting(key, def) {
   const row = db.prepare('SELECT value FROM settings WHERE key=?').get(key);

@@ -3,6 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#2563eb">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="TMX">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/icons/icon-192.png">
 <title>TMX — Chat em tempo real</title>
 <link rel="stylesheet" href="/css/style.css">
 <script src="/socket.io/socket.io.js"></script>
@@ -28,6 +36,7 @@
     <h3>Canais</h3><div id="channel-list"></div>
     <h3>Conversas privadas</h3><div id="dm-list"></div><button id="new-dm-btn">+ Nova conversa</button>
     <div class="side-footer">
+      <button id="install-btn" class="hidden">📲 Instalar aplicativo</button>
       <button id="theme-btn">🌙/☀️ Tema</button>
       <button id="profile-btn">Meu perfil</button>
       <button id="admin-btn" class="hidden">Painel ADM</button>
@@ -44,7 +53,7 @@
   <aside id="users-panel"><h3>Usuários</h3><div id="user-list"></div></aside>
 </div>
 
-<div id="profile-modal" class="modal hidden"><div class="modal-card"><h2>Meu perfil</h2><input id="pf-name" placeholder="Nome"><input id="pf-avatar" placeholder="URL da foto (ou envie abaixo)"><input type="file" id="pf-avatar-file" accept="image/*"><input id="pf-current" type="password" placeholder="Senha atual"><input id="pf-new" type="password" placeholder="Nova senha"><button id="pf-save">Salvar</button><button id="pf-close">Fechar</button><p id="pf-msg"></p></div></div>
+<div id="profile-modal" class="modal hidden"><div class="modal-card"><h2>Meu perfil</h2><input id="pf-name" placeholder="Nome"><input id="pf-avatar" placeholder="URL da foto (ou envie abaixo)"><input type="file" id="pf-avatar-file" accept="image/*"><label><input type="checkbox" id="pf-notif" checked style="width:auto"> Receber notificações de novas mensagens</label><p id="pf-notif-msg" class="muted"></p><input id="pf-current" type="password" placeholder="Senha atual"><input id="pf-new" type="password" placeholder="Nova senha"><button id="pf-save">Salvar</button><button id="pf-close">Fechar</button><p id="pf-msg"></p></div></div>
 
 <div id="admin-panel" class="modal hidden"><div class="modal-card wide"><h2>Painel Administrativo</h2><button id="admin-close">Fechar</button><div id="admin-content">Carregando…</div></div></div>
 <script src="/js/app.js"></script>

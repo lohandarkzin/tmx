@@ -8,6 +8,7 @@ const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const rateLimit = require('express-rate-limit');
 const { UPLOAD_DIR } = require('./db'); // schema + seed admin/canais
+const { getIcon } = require('./icons');
 const { initSocket } = require('./socket');
 const { startScheduler } = require('./scheduler');
 
@@ -20,6 +21,14 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 app.use('/uploads', express.static(UPLOAD_DIR));
+// Ícones do PWA gerados em tempo de execução (ver server/icons.js)
+app.get('/icons/icon-:size.png', (req, res) => {
+  const size = Number(req.params.size);
+  if (size !== 192 && size !== 512) return res.status(404).send('Ícone não encontrado');
+  res.type('image/png');
+  res.set('Cache-Control', 'public, max-age=86400');
+  res.send(getIcon(size));
+});
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
 const generalLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 600, standardHeaders: true, legacyHeaders: false });
@@ -40,6 +49,12 @@ app.use('/api/admin/scheduled', require('./routes/scheduled'));
 app.use('/api/search', require('./routes/search'));
 app.use('/api/uploads', require('./routes/uploads'));
 app.use('/api/google-photos', require('./routes/google-photos'));
+app.use('/api/push', require('./routes/push'));
+// Manifesto do PWA com o content-type correto
+app.get('/manifest.webmanifest', (req, res) => {
+  res.type('application/manifest+json');
+  res.sendFile(path.join(__dirname, '..', 'public', 'manifest.webmanifest'));
+});
 // SPA fallback
 app.get('*', (req, res) => {
   if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'Rota não encontrada' });

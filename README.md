@@ -99,6 +99,54 @@ painel admin).
 | `CORS_ORIGIN` | `http://localhost:3000` | Origem permitida |
 | `UPLOAD_MAX_MB` | 5 | Tamanho máximo de imagem |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI` | — | Google Fotos (opcional, veja abaixo) |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` | — | Notificações push do aplicativo (opcional, veja abaixo) |
+
+## Aplicativo (PWA) e notificações
+
+O TMX é um **aplicativo web instalável (PWA)**: abre em tela cheia, sem a
+barra do navegador, e avisa quando chega mensagem — mesmo com o app fechado.
+O **login é o mesmo do site** (usuário e senha), nada muda para entrar.
+
+### Como instalar no celular
+
+- **Android (Chrome):** abra o TMX no Chrome, toque no botão
+  **📲 Instalar aplicativo** na barra lateral (ou no menu ⋮ → "Instalar
+  aplicativo" / "Adicionar à tela inicial").
+- **iPhone (Safari):** abra o TMX no Safari, toque em **Compartilhar**
+  (quadrado com seta) → **Adicionar à Tela de Início** → **Adicionar**.
+  (No iPhone as notificações push funcionam a partir do iOS 16.4, e só
+  depois de instalar o app na tela inicial.)
+
+### Notificações push — configuração no servidor
+
+1. Gere as chaves VAPID (uma vez só):
+   ```bash
+   npx web-push generate-vapid-keys
+   ```
+2. No Railway, em **Variables** do serviço TMX, adicione:
+   - `VAPID_PUBLIC_KEY` = a chave pública gerada
+   - `VAPID_PRIVATE_KEY` = a chave privada gerada
+   - `VAPID_SUBJECT` = `mailto:admin@tmx.local` (ou seu e-mail)
+3. Aguarde o redeploy. Sem essas variáveis o push fica desativado e o
+   TMX continua funcionando normalmente (só não notifica com o app fechado).
+
+### Como funcionam as notificações
+
+- Ao abrir o app no celular pela primeira vez, o navegador pede permissão
+  para enviar notificações — toque em **Permitir**.
+- O TMX avisa quando chega mensagem nova em canal ou DM, e quando alguém
+  menciona você com `@seu-usuario` (a menção avisa mesmo que você esteja
+  online em outra conversa).
+- Quem já está com a conversa aberta não recebe notificação dela, e o
+  remetente nunca recebe notificação da própria mensagem.
+- Mídia de **visualização única** nunca tem o conteúdo vazado na
+  notificação — o aviso mostra apenas "Nova mídia".
+- Para ligar/desligar: **Meu perfil → "Receber notificações de novas
+  mensagens"**. Desligar cancela a inscrição deste aparelho.
+- Tocando na notificação, o TMX abre na conversa certa.
+
+Endpoints: `GET /api/push/vapid-key`, `GET /api/push/status`,
+`POST /api/push/subscribe`, `POST /api/push/unsubscribe`.
 
 ## Estrutura de pastas
 
@@ -113,10 +161,12 @@ tmx/
     scheduler.js    # agendadas (30s) + limpeza diária 05:00
     utils.js        # escape XSS, validação, publicUser/publicMessage
     google-photos.js # Google Photos Picker API (OAuth, sessões, download)
+    push.js         # notificações push (Web Push/VAPID)
     routes/ auth.js users.js channels.js messages.js dms.js
-            admin.js scheduled.js search.js uploads.js google-photos.js
+            admin.js scheduled.js search.js uploads.js google-photos.js push.js
   public/
     index.html  css/style.css  js/app.js  js/admin.js
+    manifest.webmanifest  sw.js  icons/icon-192.png  icons/icon-512.png
   uploads/  # imagens enviadas (gitignore)
   data/     # tmx.db em runtime (gitignore)
 ```
