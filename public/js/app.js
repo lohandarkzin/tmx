@@ -212,13 +212,7 @@ async function boot() {
   }
   catch { showAuth(); }
 }
-$('#tab-login').onclick = () => { ['login', 'register', 'forgot'].forEach(t => { $('#tab-' + t).classList.toggle('active', t === 'login'); $('#' + t + '-form').classList.toggle('hidden', t !== 'login'); }); };
-$('#tab-register').onclick = () => { ['login', 'register', 'forgot'].forEach(t => { $('#tab-' + t).classList.toggle('active', t === 'register'); $('#' + t + '-form').classList.toggle('hidden', t !== 'register'); }); };
-$('#tab-forgot').onclick = () => { ['login', 'register', 'forgot'].forEach(t => { $('#tab-' + t).classList.toggle('active', t === 'forgot'); $('#' + t + '-form').classList.toggle('hidden', t !== 'forgot'); }); };
 $('#login-form').onsubmit = async e => { e.preventDefault(); try { await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ login: $('#login-id').value, password: $('#login-pass').value }) }); boot(); } catch (err) { $('#login-err').textContent = err.message; } };
-$('#register-form').onsubmit = async e => { e.preventDefault(); try { await api('/api/auth/register', { method: 'POST', body: JSON.stringify({ name: $('#reg-name').value, username: $('#reg-user').value, password: $('#reg-pass').value }) }); boot(); } catch (err) { $('#reg-err').textContent = err.message; } };
-$('#forgot-form').onsubmit = async e => { e.preventDefault(); try { const r = await api('/api/auth/forgot', { method: 'POST', body: JSON.stringify({ email: $('#forgot-email').value }) }); $('#forgot-msg').textContent = (r.message || '') + (r.resetToken ? ' Token: ' + r.resetToken : ''); } catch (err) { $('#forgot-msg').textContent = err.message; } };
-$('#reset-btn').onclick = async () => { try { await api('/api/auth/reset', { method: 'POST', body: JSON.stringify({ token: $('#reset-token').value, newPassword: $('#reset-pass').value }) }); alert('Senha redefinida. Faça login.'); } catch (e) { $('#reset-err').textContent = e.message; } };
 $('#change-pass-btn').onclick = async () => { try { await api('/api/auth/change-password', { method: 'POST', body: JSON.stringify({ newPassword: $('#new-pass').value }) }); location.reload(); } catch (e) { $('#change-err').textContent = e.message; } };
 $('#logout-btn').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }); location.reload(); };
 $('#theme-btn').onclick = async () => { const t = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'; applyTheme(t); try { await api('/api/users/me', { method: 'PUT', body: JSON.stringify({ theme: t }) }); } catch {} };
