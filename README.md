@@ -98,6 +98,7 @@ painel admin).
 | `ADMIN_USERNAME` / `ADMIN_EMAIL` / `ADMIN_PASSWORD` | admin / admin@tmx.local / (gerada) | Admin inicial |
 | `CORS_ORIGIN` | `http://localhost:3000` | Origem permitida |
 | `UPLOAD_MAX_MB` | 5 | Tamanho máximo de imagem |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI` | — | Google Fotos (opcional, veja abaixo) |
 
 ## Estrutura de pastas
 
@@ -111,13 +112,58 @@ tmx/
     socket.js       # presença, salas por canal/DM, broadcast
     scheduler.js    # agendadas (30s) + limpeza diária 05:00
     utils.js        # escape XSS, validação, publicUser/publicMessage
+    google-photos.js # Google Photos Picker API (OAuth, sessões, download)
     routes/ auth.js users.js channels.js messages.js dms.js
-            admin.js scheduled.js search.js uploads.js
+            admin.js scheduled.js search.js uploads.js google-photos.js
   public/
     index.html  css/style.css  js/app.js  js/admin.js
   uploads/  # imagens enviadas (gitignore)
   data/     # tmx.db em runtime (gitignore)
 ```
+
+## Google Fotos — enviar foto direto do Google Fotos no chat
+
+O botão **🖼️ Google Fotos** no compositor usa a Google Photos Picker API
+oficial: o usuário escolhe as fotos na própria interface do Google, e o
+TMX baixa as escolhidas e envia como mensagem normal (valendo visualização
+única e "Enviar como" de admin). Sem as credenciais abaixo, o botão avisa
+que a integração não está configurada.
+
+### 1. No Google Cloud (console.cloud.google.com)
+
+1. Crie um projeto (ou use um existente).
+2. Em **APIs e serviços → Biblioteca**, ative a **Google Photos Picker API**.
+3. Em **APIs e serviços → Tela de consentimento OAuth**: tipo **Externo**,
+   preencha nome do app e e-mail, e em **Acesso a dados** adicione o escopo
+   `https://www.googleapis.com/auth/photospicker.mediaitems.readonly`.
+   Enquanto a tela estiver em **Teste**, o acesso do Google expira em 7
+   dias; para uso contínuo, publique o app (**Publicar app**).
+4. Em **APIs e serviços → Credenciais → Criar credenciais → ID do cliente
+   OAuth**, tipo **Aplicativo da Web**, e em **URIs de redirecionamento
+   autorizados** adicione exatamente:
+   `https://SEU-DOMINIO/api/google-photos/callback`
+   (no Railway, o domínio é o `*.up.railway.app` do projeto; em local,
+   `http://localhost:3000/api/google-photos/callback`).
+5. Copie o **ID do cliente** e o **Segredo do cliente**.
+
+### 2. No Railway (ou no .env local)
+
+Defina as variáveis e faça o redeploy:
+
+```bash
+GOOGLE_CLIENT_ID=xxxx.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=GOCSPX-xxxx
+GOOGLE_REDIRECT_URI=https://SEU-DOMINIO/api/google-photos/callback
+```
+
+### 3. Como usar
+
+No chat, toque em **Google Fotos** → na primeira vez, autorize o Google
+em nova aba → escolha as fotos na interface do Google e toque em
+**Concluir** → as fotos aparecem na pré-visualização → **Enviar**. Cada
+usuário conecta a própria conta do Google; os tokens ficam no banco do
+TMX e nunca são expostos. Para desconectar, o usuário pode revogar o
+acesso na conta Google dele.
 
 ## Principais endpoints
 
@@ -126,6 +172,7 @@ tmx/
   `POST /api/auth/forgot|reset|change-password`
 - `GET/PUT /api/users`, `GET /api/channels`, `POST /api/channels` (admin)
 - `GET/POST/DELETE /api/messages`, `POST /api/messages/:id/view-once`
+- Google Fotos: `GET /api/google-photos/status`, `GET /api/google-photos/auth-url`, `GET /api/google-photos/callback`, `POST /api/google-photos/session`, `GET /api/google-photos/session/:id`, `POST /api/google-photos/import`
 - `GET/POST /api/dms`, `GET /api/search?q=`, `POST /api/uploads/image|avatar`
 - `GET /api/admin/dashboard|users|settings|logs`, `POST /api/admin/cleanup/run`
 - `GET/POST/PUT /api/admin/scheduled`, `POST /api/admin/scheduled/:id/cancel`

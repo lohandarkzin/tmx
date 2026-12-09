@@ -39,6 +39,7 @@ app.use('/api/admin/identities', require('./routes/identities'));
 app.use('/api/admin/scheduled', require('./routes/scheduled'));
 app.use('/api/search', require('./routes/search'));
 app.use('/api/uploads', require('./routes/uploads'));
+app.use('/api/google-photos', require('./routes/google-photos'));
 // SPA fallback
 app.get('*', (req, res) => {
   if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'Rota não encontrada' });

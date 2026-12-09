@@ -1,7 +1,7 @@
 // TMX — frontend vanilla (sem build)
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-let me = null, socket = null, channels = [], dms = [], users = [], identities = [], current = null, pendingImage = null, unread = {};
+let me = null, socket = null, channels = [], dms = [], users = [], identities = [], current = null, pendingImage = null, pendingGoogleItems = [], unread = {};
 async function api(path, opts = {}) {
   const r = await fetch(path, { headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) }, ...opts });
   const data = await r.json().catch(() => ({}));
@@ -103,7 +103,12 @@ function connectSocket() {
 // auth
 function showAuth() { $('#auth-screen').classList.remove('hidden'); $('#app').classList.add('hidden'); }
 async function boot() {
-  try { await loadMe(); $('#auth-screen').classList.add('hidden'); $('#app').classList.remove('hidden'); await loadAll(); connectSocket(); if (channels[0]) openChat('channel', channels[0].id); }
+  try {
+    await loadMe(); $('#auth-screen').classList.add('hidden'); $('#app').classList.remove('hidden'); await loadAll(); connectSocket(); if (channels[0]) openChat('channel', channels[0].id);
+    const gp = new URLSearchParams(location.search).get('google_photos');
+    if (gp === 'connected') { history.replaceState(null, '', location.pathname); alert('Google Fotos conectado! Toque em "Google Fotos" no chat para escolher as fotos.'); }
+    if (gp === 'error') { history.replaceState(null, '', location.pathname); alert('Não foi possível conectar o Google Fotos. Tente novamente.'); }
+  }
   catch { showAuth(); }
 }
 $('#tab-login').onclick = () => { ['login', 'register', 'forgot'].forEach(t => { $('#tab-' + t).classList.toggle('active', t === 'login'); $('#' + t + '-form').classList.toggle('hidden', t !== 'login'); }); };
@@ -138,15 +143,75 @@ $('#img-input').onchange = e => {
   };
   rd.readAsDataURL(f);
 };
-$('#preview-cancel').onclick = () => { pendingImage = null; $('#preview').classList.add('hidden'); $('#preview-video').classList.add('hidden'); $('#preview-video').removeAttribute('src'); $('#img-input').value = ''; };
+$('#preview-cancel').onclick = () => { pendingImage = null; pendingGoogleItems = []; $('#preview').classList.add('hidden'); $('#preview-video').classList.add('hidden'); $('#preview-video').removeAttribute('src'); $('#img-input').value = ''; };
+// Google Fotos (Picker API): escolhe as fotos na UI do Google e importa.
+function showGooglePreview(items) {
+  const first = items[0];
+  if (first.media_type === 'video') { $('#preview-video').src = first.path; $('#preview-video').classList.remove('hidden'); $('#preview-img').classList.add('hidden'); }
+  else { $('#preview-img').src = first.path; $('#preview-img').classList.remove('hidden'); $('#preview-video').classList.add('hidden'); }
+  $('#preview').classList.remove('hidden');
+  if (items.length > 1) alert(items.length + ' fotos do Google Fotos prontas para enviar.');
+}
+async function startGooglePicker() {
+  try {
+    const { pickerUri, id } = await api('/api/google-photos/session', { method: 'POST' });
+    const w = window.open(pickerUri, '_blank');
+    if (!w) return alert('Permita pop-ups para abrir o Google Fotos.');
+    const timer = setInterval(async () => {
+      try {
+        const s = await api('/api/google-photos/session/' + id);
+        if (s.mediaItemsSet) {
+          clearInterval(timer);
+          const r = await api('/api/google-photos/import', { method: 'POST', body: JSON.stringify({ sessionId: id }) });
+          pendingGoogleItems = r.items || [];
+          showGooglePreview(pendingGoogleItems);
+          if (r.skipped?.length) alert('Alguns itens não puderam ser importados: ' + r.skipped.join('; '));
+        }
+      } catch (e) { clearInterval(timer); alert(e.message); }
+    }, 2000);
+    setTimeout(() => clearInterval(timer), 10 * 60 * 1000);
+  } catch (e) { alert(e.message); }
+}
+$('#gphotos-btn').onclick = async () => {
+  try {
+    const st = await api('/api/google-photos/status');
+    if (!st.configured) return alert('Google Fotos não está configurado no servidor. Configure GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET e GOOGLE_REDIRECT_URI e reinicie o TMX.');
+    if (!st.connected) {
+      const { url } = await api('/api/google-photos/auth-url');
+      const popup = window.open(url, 'google-photos-auth', 'width=600,height=700');
+      if (!popup) return alert('Permita pop-ups para conectar o Google Fotos.');
+      const timer = setInterval(async () => {
+        try {
+          const s2 = await api('/api/google-photos/status');
+          if (s2.connected) { clearInterval(timer); if (!popup.closed) popup.close(); alert('Google Fotos conectado! Escolha as fotos agora.'); startGooglePicker(); }
+        } catch {}
+      }, 2000);
+      setTimeout(() => clearInterval(timer), 5 * 60 * 1000);
+      return;
+    }
+    startGooglePicker();
+  } catch (e) { alert(e.message); }
+};
 $('#msg-input').addEventListener('input', () => { if (socket && current) socket.emit('typing', current.type === 'channel' ? { channel_id: current.id } : { dm_id: current.id }); });
 $('#composer').onsubmit = async e => {
   e.preventDefault(); if (!current) return alert('Escolha um canal ou conversa');
-  let image_path = null, media_type = null;
-  if (pendingImage) { const fd = new FormData(); fd.append('media', pendingImage); const r = await fetch('/api/uploads/image', { method: 'POST', body: fd }); const d = await r.json(); if (!r.ok) return alert(d.error); image_path = d.path; media_type = d.media_type || null; pendingImage = null; $('#preview').classList.add('hidden'); $('#preview-video').classList.add('hidden'); }
-  const content = $('#msg-input').value; if (!content.trim() && !image_path) return;
+  const attachments = [];
+  if (pendingImage) { const fd = new FormData(); fd.append('media', pendingImage); const r = await fetch('/api/uploads/image', { method: 'POST', body: fd }); const d = await r.json(); if (!r.ok) return alert(d.error); attachments.push({ path: d.path, media_type: d.media_type || null }); pendingImage = null; $('#preview').classList.add('hidden'); $('#preview-video').classList.add('hidden'); }
+  for (const item of pendingGoogleItems) attachments.push({ path: item.path, media_type: item.media_type });
+  pendingGoogleItems = [];
+  const content = $('#msg-input').value; if (!content.trim() && attachments.length === 0) return;
   const identityId = $('#send-as')?.value ? +$('#send-as').value : null;
-  try { await api('/api/messages', { method: 'POST', body: JSON.stringify({ ...(current.type === 'channel' ? { channel_id: current.id } : { dm_id: current.id }), content, image_path, media_type, image_view_once: $('#view-once-check').checked, ...(identityId ? { identityId } : {}) }) }); $('#msg-input').value = ''; $('#view-once-check').checked = false; } catch (err) { alert(err.message); }
+  const dest = current.type === 'channel' ? { channel_id: current.id } : { dm_id: current.id };
+  try {
+    if (attachments.length === 0) {
+      await api('/api/messages', { method: 'POST', body: JSON.stringify({ ...dest, content, image_view_once: $('#view-once-check').checked, ...(identityId ? { identityId } : {}) }) });
+    } else {
+      for (let i = 0; i < attachments.length; i++) {
+        await api('/api/messages', { method: 'POST', body: JSON.stringify({ ...dest, content: i === 0 ? content : '', image_path: attachments[i].path, media_type: attachments[i].media_type, image_view_once: $('#view-once-check').checked, ...(identityId ? { identityId } : {}) }) });
+      }
+    }
+    $('#msg-input').value = ''; $('#view-once-check').checked = false;
+  } catch (err) { alert(err.message); }
 };
 $('#search-btn').onclick = async () => { const q = $('#search-input').value; if (!q) return; const r = await api('/api/search?q=' + encodeURIComponent(q)); $('#search-results').innerHTML = `<b>Usuários:</b> ${r.users.map(u => esc(u.name)).join(', ') || '—'}<br><b>Canais:</b> ${r.channels.map(c => esc(c.name)).join(', ') || '—'}<br><b>Mensagens:</b> ${r.messages.map(m => esc(m.content.slice(0, 60))).join('<br>') || '—'}`; };
 $('#new-dm-btn').onclick = async () => { const u = prompt('Nome de usuário para conversar:'); if (!u) return; const target = users.find(x => x.username === u); if (!target) return alert('Usuário não encontrado'); const { dm } = await api('/api/dms', { method: 'POST', body: JSON.stringify({ user_id: target.id }) }); await loadAll(); openChat('dm', dm.id); };

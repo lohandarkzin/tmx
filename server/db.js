@@ -109,6 +109,20 @@ CREATE TABLE IF NOT EXISTS password_resets(
   expires_at TEXT NOT NULL,
   used INTEGER NOT NULL DEFAULT 0
 );
+-- Google Fotos (Picker API): tokens OAuth por usuário + states anti-CSRF do callback.
+-- Os tokens nunca são devolvidos pela API nem escritos em logs.
+CREATE TABLE IF NOT EXISTS google_tokens(
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  access_token TEXT NOT NULL,
+  refresh_token TEXT,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS google_oauth_states(
+  state TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages(channel_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_messages_dm ON messages(dm_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_messages_user ON messages(user_id);
