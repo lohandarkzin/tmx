@@ -168,6 +168,13 @@ $('#notif-btn').onclick = async () => {
   if (Notification.permission === 'granted') alert('Notificações ativadas neste aparelho.');
   else alert('Permita as notificações no navegador para receber os avisos.');
 };
+// Faixa no topo do chat (só no APK): mesmo botão, bem visível.
+$('#fcm-banner-btn').onclick = async () => {
+  if (!isApk()) return;
+  const PushNotifications = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.PushNotifications;
+  if (!PushNotifications) { alert('Este aplicativo é o antigo, sem o sistema de notificações.\nInstale o APK novo que o Muse mandou no chat, por cima deste.'); return; }
+  await activateFcmPush();
+};
 async function setupPWA() {
   if (!('serviceWorker' in navigator)) return;
   try {
@@ -189,14 +196,21 @@ function isApk() {
   const Cap = window.Capacitor;
   return !!(Cap && typeof Cap.isNativePlatform === 'function' && Cap.isNativePlatform());
 }
-function showFcmButton() { const b = $('#notif-btn'); if (b) b.classList.remove('hidden'); }
-function hideFcmButton() { const b = $('#notif-btn'); if (b) b.classList.add('hidden'); }
+function showFcmButton() { ['#notif-btn', '#fcm-banner-btn'].forEach(s => { const b = $(s); if (b) b.classList.remove('hidden'); }); }
+function hideFcmButton() { ['#notif-btn', '#fcm-banner-btn'].forEach(s => { const b = $(s); if (b) b.classList.add('hidden'); }); }
 let fcmTokenSent = null;
 async function setupFcmPush() {
   if (!isApk()) return;
   try {
     const PushNotifications = window.Capacitor.Plugins && window.Capacitor.Plugins.PushNotifications;
-    if (!PushNotifications) { console.warn('fcm: plugin PushNotifications ausente neste APK'); return; }
+    if (!PushNotifications) {
+      console.warn('fcm: plugin PushNotifications ausente neste APK');
+      // APK antigo, sem o plugin: mostra o aviso bem visível no topo do chat,
+      // para o usuário saber que precisa instalar o APK novo.
+      const b = $('#fcm-banner-btn');
+      if (b) { b.textContent = '⚠️ Atualize o aplicativo para ativar as notificações'; b.classList.remove('hidden'); }
+      return;
+    }
     PushNotifications.addListener('registration', async (t) => {
       try {
         if (t && t.value && t.value !== fcmTokenSent) {
@@ -216,7 +230,7 @@ async function setupFcmPush() {
     try {
       const st = await api('/api/push/status');
       if (st.fcmRegistered) { hideFcmButton(); try { await PushNotifications.register(); } catch {} }
-      else showFcmButton();
+      else { const b = $('#fcm-banner-btn'); if (b) b.textContent = '🔔 Ativar notificações'; showFcmButton(); }
     } catch { showFcmButton(); }
   } catch (e) { console.warn('fcm:', e.message); }
 }
