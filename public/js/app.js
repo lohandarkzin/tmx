@@ -103,7 +103,7 @@ function connectSocket() {
   socket = io();
   // Ao (re)conectar, entra de novo na conversa aberta — sem isso, depois de
   // uma queda de rede o socket voltava sem estar na sala e nada mais chegava.
-  socket.on('connect', () => { if (current) socket.emit('join', current.type === 'channel' ? { channel_id: current.id } : { dm_id: current.id }); });
+  socket.on('connect', () => { if (current) socket.emit('join', current.type === 'channel' ? { channel_id: current.id } : { dm_id: current.id }); if (document.hidden) socket.emit('away'); });
   socket.on('message', m => addMessage(m));
   socket.on('message_deleted', d => document.querySelector(`.msg[data-id="${d.id}"]`)?.remove());
   socket.on('presence', () => loadAll().catch(() => {}));
@@ -112,7 +112,14 @@ function connectSocket() {
   // Segurança: busca rápida a cada 5s pelas mensagens novas da conversa aberta,
   // para elas aparecerem sozinhas mesmo se o socket cair ou falhar.
   setInterval(pollNewMessages, 5000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) pollNewMessages(); });
+  // App em segundo plano: avisa o servidor que o usuário está "ausente",
+  // para o push chegar na hora. Sem isso, o socket continua conectado com o
+  // app minimizado e o servidor acha que o usuário está online — e segura
+  // a notificação até o socket cair, o que pode demorar minutos.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { try { socket.emit('away'); } catch {} }
+    else { try { socket.emit('back'); } catch {} pollNewMessages(); }
+  });
 }
 let pollBusy = false;
 async function pollNewMessages() {

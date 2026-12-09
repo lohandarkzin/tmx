@@ -188,7 +188,7 @@ function isOnline(userId) {
 // quem está offline recebe sempre. Mídia de visualização única nunca vaza conteúdo.
 async function notifyNewMessage(pub) {
   if ((!configured && !fcm) || !pub) return;
-  const { isUserViewing } = require('./socket');
+  const { isUserViewing, isUserAway } = require('./socket');
   const senderId = pub.user_id;
   let recipients = [];
   let title = 'TMX';
@@ -218,9 +218,12 @@ async function notifyNewMessage(pub) {
 
   const tag = pub.channel_id ? 'channel-' + pub.channel_id : 'dm-' + pub.dm_id;
   for (const uid of recipients) {
-    if (isUserViewing(uid, { channel_id: pub.channel_id, dm_id: pub.dm_id })) continue;
+    // App em segundo plano: trata como offline para o push (o usuário não
+    // está olhando, mesmo com o socket ainda conectado).
+    const userAway = isUserAway(uid);
+    if (!userAway && isUserViewing(uid, { channel_id: pub.channel_id, dm_id: pub.dm_id })) continue;
     const mentioned = mentionedIds.includes(uid);
-    if (isOnline(uid) && !mentioned) continue; // online em outra conversa: só com menção
+    if (isOnline(uid) && !userAway && !mentioned) continue; // online em outra conversa: só com menção
     // Em DM, só o admin vê o nome de quem enviou na notificação.
     let payloadTitle = title;
     if (pub.dm_id) {

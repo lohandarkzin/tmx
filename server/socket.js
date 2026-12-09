@@ -5,9 +5,14 @@ const { publicMessage, maskDmMessage } = require('./utils');
 let io;
 const online = new Set();
 global.__tmxOnline = online;
+// Usuários com o app em segundo plano (socket ainda conectado, mas o
+// usuário não está olhando): o push deve ser enviado como se estivessem
+// offline, senão a notificação só chega quando o socket cai.
+const away = new Set();
+global.__tmxAway = away;
 
 function initSocket(server) {
-  io = new Server(server, { cors: { origin: process.env.CORS_ORIGIN || true, credentials: true } });
+  io = new Server(server, { pingInterval: 10000, pingTimeout: 10000, cors: { origin: process.env.CORS_ORIGIN || true, credentials: true } });
   io.use(socketAuth);
   io.on('connection', (socket) => {
     const uid = socket.userId;
@@ -28,7 +33,10 @@ function initSocket(server) {
       if (data.dm_id) socket.to('dm:' + data.dm_id).emit('typing', { userId: uid, username: socket.user.username, ...data });
     });
     socket.on('heartbeat', () => { db.prepare("UPDATE users SET last_seen=datetime('now') WHERE id=?").run(uid); });
+    socket.on('away', () => { away.add(uid); });
+    socket.on('back', () => { away.delete(uid); });
     socket.on('disconnect', () => {
+      away.delete(uid);
       // só marca offline se não houver outra conexão do mesmo usuário
       const still = [...io.sockets.sockets.values()].some(s => s.userId === uid);
       if (!still) { online.delete(uid); db.prepare("UPDATE users SET last_seen=datetime('now') WHERE id=?").run(uid); io.emit('presence', { userId: uid, online: false }); }
@@ -75,6 +83,8 @@ function initSocket(server) {
   return io;
 }
 function getIo() { return io; }
+// O usuário está com o app em segundo plano (ausente para o push)?
+function isUserAway(userId) { return away.has(userId); }
 // O usuário está com esta conversa aberta em algum socket?
 function isUserViewing(userId, { channel_id, dm_id } = {}) {
   if (!io) return false;
@@ -88,4 +98,4 @@ function isUserViewing(userId, { channel_id, dm_id } = {}) {
   }
   return false;
 }
-module.exports = { initSocket, getIo, online, isUserViewing };
+module.exports = { initSocket, getIo, online, isUserViewing, isUserAway };
