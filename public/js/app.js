@@ -33,7 +33,7 @@ async function loadAll() {
 }
 function renderSidebar() {
   $('#channel-list').innerHTML = channels.map(c => `<div data-id="${c.id}" data-type="channel" class="${current?.type === 'channel' && current.id === c.id ? 'active' : ''}"># ${esc(c.name)} ${unread['c' + c.id] ? `<b>(${unread['c' + c.id]})</b>` : ''}</div>`).join('') || '<p class="muted">Nenhum canal</p>';
-  $('#dm-list').innerHTML = dms.map(d => `<div data-id="${d.id}" data-type="dm" class="${current?.type === 'dm' && current.id === d.id ? 'active' : ''}">${d.other.online ? '🟢' : '⚫'} ${esc(d.other.name)} ${unread['d' + d.id] ? `<b>(${unread['d' + d.id]})</b>` : ''}</div>`).join('') || '<p class="muted">Sem conversas</p>';
+  $('#dm-list').innerHTML = dms.map(d => `<div data-id="${d.id}" data-type="dm" class="${current?.type === 'dm' && current.id === d.id ? 'active' : ''}">${d.other.online ? '🟢' : '⚫'} ${me?.role === 'admin' ? esc(d.other.name) : 'Conversa privada'} ${unread['d' + d.id] ? `<b>(${unread['d' + d.id]})</b>` : ''}</div>`).join('') || '<p class="muted">Sem conversas</p>';
   document.querySelectorAll('#channel-list div[data-id],#dm-list div[data-id]').forEach(el => el.onclick = () => openChat(el.dataset.type, +el.dataset.id));
 }
 function renderUsers() {
@@ -42,7 +42,7 @@ function renderUsers() {
 }
 async function openChat(type, id) {
   current = { type, id };
-  const title = type === 'channel' ? '# ' + (channels.find(c => c.id === id)?.name || '') : (dms.find(d => d.id === id)?.other.name || 'Conversa');
+  const title = type === 'channel' ? '# ' + (channels.find(c => c.id === id)?.name || '') : (me?.role === 'admin' ? (dms.find(d => d.id === id)?.other.name || 'Conversa') : 'Conversa privada');
   $('#chat-title').textContent = title; unread[(type === 'channel' ? 'c' : 'd') + id] = 0; renderSidebar();
   $('#messages').innerHTML = '<p class="muted">Carregando…</p>';
   const q = type === 'channel' ? `channel_id=${id}` : `dm_id=${id}`;
@@ -77,7 +77,7 @@ function addMessage(m, scroll = true) {
   }
   const who = m.isIdentity
     ? `<span class="identity-badge" style="background:${esc(m.identityColor || '#7c3aed')}">${esc(m.name || m.username)}</span>${me.role === 'admin' && m.realSenderName ? ` <small class="muted">(enviado por ${esc(m.realSenderName)})</small>` : ''}`
-    : esc(m.name || m.username);
+    : (current?.type === 'dm' && me.role !== 'admin' ? (m.user_id === me.id ? 'Você' : 'Conversa privada') : esc(m.name || m.username));
   div.innerHTML = `<div class="meta">${who} <span class="time">${new Date(m.created_at).toLocaleString('pt-BR')}</span>${(me.role === 'admin' || m.user_id === me.id) ? `<span class="del" data-del="${m.id}">🗑️ excluir</span>` : ''}</div><div>${esc(m.content).replace(/@(\w+)/g, '<b>@$1</b>')}</div>${img}`;
   $('#messages').appendChild(div);
   div.querySelector('[data-del]')?.addEventListener('click', async () => { if (confirm('Excluir esta mensagem?')) { try { await api('/api/messages/' + m.id, { method: 'DELETE' }); div.remove(); } catch (e) { alert(e.message); } } });
@@ -96,7 +96,7 @@ function connectSocket() {
   socket.on('message', m => addMessage(m));
   socket.on('message_deleted', d => document.querySelector(`.msg[data-id="${d.id}"]`)?.remove());
   socket.on('presence', () => loadAll().catch(() => {}));
-  socket.on('typing', t => { $('#typing').textContent = t.username + ' está digitando…'; setTimeout(() => $('#typing').textContent = '', 2000); });
+  socket.on('typing', t => { $('#typing').textContent = (current?.type === 'dm' && me.role !== 'admin') ? 'Conversa privada está digitando…' : t.username + ' está digitando…'; setTimeout(() => $('#typing').textContent = '', 2000); });
   setInterval(() => socket.emit('heartbeat'), 30000);
 }
 // PWA + notificações push — registra o service worker, instala o app e

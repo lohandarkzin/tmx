@@ -104,12 +104,17 @@ async function notifyNewMessage(pub) {
   else body = 'Nova mensagem';
 
   const tag = pub.channel_id ? 'channel-' + pub.channel_id : 'dm-' + pub.dm_id;
-  const payload = { title, body, tag, url };
   for (const uid of recipients) {
     if (isUserViewing(uid, { channel_id: pub.channel_id, dm_id: pub.dm_id })) continue;
     const mentioned = mentionedIds.includes(uid);
     if (isOnline(uid) && !mentioned) continue; // online em outra conversa: só com menção
-    sendPushToUser(uid, payload).catch(() => {});
+    // Em DM, só o admin vê o nome de quem enviou na notificação.
+    let payloadTitle = title;
+    if (pub.dm_id) {
+      const r = db.prepare('SELECT role FROM users WHERE id=?').get(uid);
+      if (!r || r.role !== 'admin') payloadTitle = 'Conversa privada';
+    }
+    sendPushToUser(uid, { title: payloadTitle, body, tag, url }).catch(() => {});
   }
 }
 

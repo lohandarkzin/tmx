@@ -9,8 +9,11 @@ router.get('/', requireAuth, (req, res) => {
   const list = rows.map(d => {
     const otherId = d.user1_id === req.user.id ? d.user2_id : d.user1_id;
     const other = db.prepare('SELECT * FROM users WHERE id=?').get(otherId);
+    const otherPub = publicUser(other);
+    // Só o admin vê o nome da outra pessoa na conversa privada.
+    if (req.user.role !== 'admin') otherPub.name = 'Conversa privada';
     const last = db.prepare('SELECT content, created_at FROM messages WHERE dm_id=? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1').get(d.id);
-    return { id: d.id, other: publicUser(other), last_message: last?.content || '', last_at: toISO(last?.created_at || d.created_at) };
+    return { id: d.id, other: otherPub, last_message: last?.content || '', last_at: toISO(last?.created_at || d.created_at) };
   });
   res.json({ dms: list });
 });
@@ -26,6 +29,8 @@ router.post('/', requireAuth, (req, res) => {
   const [a, b] = pair(req.user.id, otherId);
   let dm = db.prepare('SELECT * FROM dms WHERE user1_id=? AND user2_id=?').get(a, b);
   if (!dm) { const info = db.prepare('INSERT INTO dms(user1_id,user2_id) VALUES(?,?)').run(a, b); dm = db.prepare('SELECT * FROM dms WHERE id=?').get(info.lastInsertRowid); }
-  res.status(201).json({ dm: { id: dm.id, other: publicUser(other) } });
+  const otherPub = publicUser(other);
+  if (req.user.role !== 'admin') otherPub.name = 'Conversa privada';
+  res.status(201).json({ dm: { id: dm.id, other: otherPub } });
 });
 module.exports = router;

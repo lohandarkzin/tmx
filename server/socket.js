@@ -1,7 +1,7 @@
 const { Server } = require('socket.io');
 const { db } = require('./db');
 const { socketAuth } = require('./auth');
-const { publicMessage } = require('./utils');
+const { publicMessage, maskDmMessage } = require('./utils');
 let io;
 const online = new Set();
 global.__tmxOnline = online;
@@ -35,12 +35,12 @@ function initSocket(server) {
     });
   });
   // helpers usados pelas rotas REST
-  // O remetente real (realSenderName) só vai para sockets de administradores.
+  // O remetente real (realSenderName) e o nome em DM só vão para administradores.
   const forSocket = (msg, sock) => {
-    if (sock?.user?.role === 'admin' || !msg.realSenderName) return msg;
-    const out = { ...msg };
-    delete out.realSenderName;
-    return out;
+    let out = msg;
+    if (sock?.user?.role === 'admin') return out;
+    if (out.realSenderName) { out = { ...out }; delete out.realSenderName; }
+    return maskDmMessage(out, sock?.user);
   };
   const emitToRoom = (room, msg) => {
     const sockets = io.sockets.adapter.rooms.get(room);
