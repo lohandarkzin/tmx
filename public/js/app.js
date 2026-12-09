@@ -132,29 +132,38 @@ async function setupPWA() {
     swRegistration = await navigator.serviceWorker.register('/sw.js');
     setupPush();
   } catch (e) { console.warn('service worker:', e.message); }
+}
+// Botão de baixar/instalar: funciona já na tela de login, antes do login.
+// (setupPWA só roda depois do login, por isso a instalação fica separada.)
+function showInstallButtons() { ['#install-btn', '#download-btn'].forEach(s => { const b = $(s); if (b) b.classList.remove('hidden'); }); }
+function hideInstallButtons() { ['#install-btn', '#download-btn'].forEach(s => { const b = $(s); if (b) b.classList.add('hidden'); }); }
+function setupInstallPrompt() {
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault(); deferredInstallPrompt = e;
-    $('#install-btn').classList.remove('hidden');
+    showInstallButtons();
   });
-  window.addEventListener('appinstalled', () => { $('#install-btn').classList.add('hidden'); deferredInstallPrompt = null; });
+  window.addEventListener('appinstalled', () => { hideInstallButtons(); deferredInstallPrompt = null; });
   // iPhone/Safari não tem beforeinstallprompt: mostra o botão com as instruções.
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
   const isStandalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  if (isIOS && !isStandalone) $('#install-btn').classList.remove('hidden');
-  if (isStandalone) $('#install-btn').classList.add('hidden');
+  if (isIOS && !isStandalone) showInstallButtons();
+  if (isStandalone) hideInstallButtons();
 }
-$('#install-btn').onclick = async () => {
+async function installApp() {
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
   if (isIOS) { alert('Para instalar no iPhone:\n1. Toque no botão Compartilhar do Safari (quadrado com seta).\n2. Toque em "Adicionar à Tela de Início".\n3. Toque em "Adicionar".'); return; }
   if (deferredInstallPrompt) {
     deferredInstallPrompt.prompt();
     const choice = await deferredInstallPrompt.userChoice;
-    if (choice.outcome === 'accepted') $('#install-btn').classList.add('hidden');
+    if (choice.outcome === 'accepted') hideInstallButtons();
     deferredInstallPrompt = null;
   } else {
     alert('Para instalar no Android:\n1. Abra o menu do Chrome (⋮).\n2. Toque em "Instalar aplicativo" ou "Adicionar à tela inicial".\nSe não aparecer, atualize o Chrome e tente de novo.');
   }
-};
+}
+$('#install-btn').onclick = installApp;
+$('#download-btn').onclick = installApp;
+setupInstallPrompt();
 // auth
 function showAuth() { $('#auth-screen').classList.remove('hidden'); $('#app').classList.add('hidden'); }
 async function boot() {
