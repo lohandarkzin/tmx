@@ -202,9 +202,6 @@ function showAuth() { $('#auth-screen').classList.remove('hidden'); $('#app').cl
 async function boot() {
   try {
     await loadMe(); $('#auth-screen').classList.add('hidden'); $('#app').classList.remove('hidden'); await loadAll(); connectSocket(); setupPWA(); if (channels[0]) openChat('channel', channels[0].id);
-    const gp = new URLSearchParams(location.search).get('google_photos');
-    if (gp === 'connected') { history.replaceState(null, '', location.pathname); alert('Google Fotos conectado! Toque em "Google Fotos" no chat para escolher as fotos.'); }
-    if (gp === 'error') { history.replaceState(null, '', location.pathname); alert('Não foi possível conectar o Google Fotos. Tente novamente.'); }
   }
   catch { showAuth(); }
 }
@@ -256,54 +253,6 @@ $('#img-input').onchange = e => {
   rd.readAsDataURL(f);
 };
 $('#preview-cancel').onclick = () => { pendingImage = null; pendingGoogleItems = []; $('#preview').classList.add('hidden'); $('#preview-video').classList.add('hidden'); $('#preview-video').removeAttribute('src'); $('#img-input').value = ''; };
-// Google Fotos (Picker API): escolhe as fotos na UI do Google e importa.
-function showGooglePreview(items) {
-  const first = items[0];
-  if (first.media_type === 'video') { $('#preview-video').src = first.path; $('#preview-video').classList.remove('hidden'); $('#preview-img').classList.add('hidden'); }
-  else { $('#preview-img').src = first.path; $('#preview-img').classList.remove('hidden'); $('#preview-video').classList.add('hidden'); }
-  $('#preview').classList.remove('hidden');
-  if (items.length > 1) alert(items.length + ' fotos do Google Fotos prontas para enviar.');
-}
-async function startGooglePicker() {
-  try {
-    const { pickerUri, id } = await api('/api/google-photos/session', { method: 'POST' });
-    const w = window.open(pickerUri, '_blank');
-    if (!w) return alert('Permita pop-ups para abrir o Google Fotos.');
-    const timer = setInterval(async () => {
-      try {
-        const s = await api('/api/google-photos/session/' + id);
-        if (s.mediaItemsSet) {
-          clearInterval(timer);
-          const r = await api('/api/google-photos/import', { method: 'POST', body: JSON.stringify({ sessionId: id }) });
-          pendingGoogleItems = r.items || [];
-          showGooglePreview(pendingGoogleItems);
-          if (r.skipped?.length) alert('Alguns itens não puderam ser importados: ' + r.skipped.join('; '));
-        }
-      } catch (e) { clearInterval(timer); alert(e.message); }
-    }, 2000);
-    setTimeout(() => clearInterval(timer), 10 * 60 * 1000);
-  } catch (e) { alert(e.message); }
-}
-$('#gphotos-btn').onclick = async () => {
-  try {
-    const st = await api('/api/google-photos/status');
-    if (!st.configured) return alert('Google Fotos não está configurado no servidor. Configure GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET e GOOGLE_REDIRECT_URI e reinicie o TMX.');
-    if (!st.connected) {
-      const { url } = await api('/api/google-photos/auth-url');
-      const popup = window.open(url, 'google-photos-auth', 'width=600,height=700');
-      if (!popup) return alert('Permita pop-ups para conectar o Google Fotos.');
-      const timer = setInterval(async () => {
-        try {
-          const s2 = await api('/api/google-photos/status');
-          if (s2.connected) { clearInterval(timer); if (!popup.closed) popup.close(); alert('Google Fotos conectado! Escolha as fotos agora.'); startGooglePicker(); }
-        } catch {}
-      }, 2000);
-      setTimeout(() => clearInterval(timer), 5 * 60 * 1000);
-      return;
-    }
-    startGooglePicker();
-  } catch (e) { alert(e.message); }
-};
 $('#msg-input').addEventListener('input', () => { if (socket && current) socket.emit('typing', current.type === 'channel' ? { channel_id: current.id } : { dm_id: current.id }); });
 $('#composer').onsubmit = async e => {
   e.preventDefault(); if (!current) return alert('Escolha um canal ou conversa');
