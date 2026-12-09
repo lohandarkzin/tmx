@@ -1,7 +1,7 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
-const { db, setting, logAdmin, UPLOAD_DIR, markRead } = require('../db');
+const { db, logAdmin, UPLOAD_DIR, markRead } = require('../db');
 const { requireAuth } = require('../auth');
 const { sanitizeText, publicMessage } = require('../utils');
 const { resolveIdentityForSend } = require('../identity');
@@ -93,9 +93,8 @@ router.post('/:id/view-once', requireAuth, (req, res) => {
 router.delete('/:id', requireAuth, (req, res) => {
   const m = db.prepare('SELECT * FROM messages WHERE id=? AND deleted_at IS NULL').get(req.params.id);
   if (!m) return res.status(404).json({ error: 'Mensagem não encontrada' });
-  const allowUserDelete = setting('allow_user_delete_message', '1') === '1';
-  const isOwner = m.user_id === req.user.id;
-  if (req.user.role !== 'admin' && !(isOwner && allowUserDelete)) return res.status(403).json({ error: 'Você não pode excluir esta mensagem' });
+  // Só o administrador exclui mensagens (usuário comum não vê nem o botão).
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Só o administrador pode excluir mensagens' });
   db.prepare('UPDATE messages SET deleted_at=datetime(\'now\') WHERE id=?').run(m.id);
   if (m.image_path) { try { fs.unlinkSync(path.join(UPLOAD_DIR, path.basename(m.image_path))); } catch {} }
   logAdmin(req.user.id, 'delete_message', `msg ${m.id} de usuário ${m.user_id}`);
