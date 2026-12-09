@@ -8,8 +8,9 @@ global.__tmxOnline = online;
 // Usuários com o app em segundo plano (socket ainda conectado, mas o
 // usuário não está olhando): o push deve ser enviado como se estivessem
 // offline, senão a notificação só chega quando o socket cai.
-const away = new Set();
-global.__tmxAway = away;
+// Guarda também QUANDO foi para o fundo, para contar as mensagens
+// pendentes desde então ('AAAA-MM-DD HH:MM:SS', UTC, igual ao banco).
+const awaySince = new Map();
 
 function initSocket(server) {
   io = new Server(server, { pingInterval: 10000, pingTimeout: 10000, cors: { origin: process.env.CORS_ORIGIN || true, credentials: true } });
@@ -29,10 +30,10 @@ function initSocket(server) {
       if (dm_id) socket.leave('dm:' + dm_id);
     });
     socket.on('heartbeat', () => { db.prepare("UPDATE users SET last_seen=datetime('now') WHERE id=?").run(uid); });
-    socket.on('away', () => { away.add(uid); });
-    socket.on('back', () => { away.delete(uid); });
+    socket.on('away', () => { awaySince.set(uid, new Date().toISOString().slice(0, 19).replace('T', ' ')); });
+    socket.on('back', () => { awaySince.delete(uid); });
     socket.on('disconnect', () => {
-      away.delete(uid);
+      awaySince.delete(uid);
       // só marca offline se não houver outra conexão do mesmo usuário
       const still = [...io.sockets.sockets.values()].some(s => s.userId === uid);
       if (!still) { online.delete(uid); db.prepare("UPDATE users SET last_seen=datetime('now') WHERE id=?").run(uid); io.emit('presence', { userId: uid, online: false }); }
@@ -80,7 +81,9 @@ function initSocket(server) {
 }
 function getIo() { return io; }
 // O usuário está com o app em segundo plano (ausente para o push)?
-function isUserAway(userId) { return away.has(userId); }
+function isUserAway(userId) { return awaySince.has(userId); }
+// Quando o usuário foi para segundo plano ('AAAA-MM-DD HH:MM:SS', UTC), ou null.
+function getAwaySince(userId) { return awaySince.get(userId) || null; }
 // O usuário está com esta conversa aberta em algum socket?
 function isUserViewing(userId, { channel_id, dm_id } = {}) {
   if (!io) return false;
@@ -94,4 +97,4 @@ function isUserViewing(userId, { channel_id, dm_id } = {}) {
   }
   return false;
 }
-module.exports = { initSocket, getIo, online, isUserViewing, isUserAway };
+module.exports = { initSocket, getIo, online, isUserViewing, isUserAway, getAwaySince };

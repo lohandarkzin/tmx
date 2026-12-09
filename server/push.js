@@ -98,6 +98,9 @@ async function validateFcmToken(token) {
 
 async function sendFcmToToken(token, payload) {
   try {
+    // Log do que vai ser enviado (só título e texto genérico, sem conteúdo
+    // de mensagem) — ajuda a conferir no log do Railway o que chegou.
+    console.log('[TMX] Enviando push FCM:', payload.title, '|', payload.body);
     const doSend = (access) => fetch(`https://fcm.googleapis.com/v1/projects/${fcm.projectId}/messages:send`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + access },
       body: JSON.stringify({ message: { token, notification: { title: payload.title, body: payload.body }, android: { priority: 'high' }, data: { tag: String(payload.tag || 'tmx'), url: String(payload.url || '/') } } }),
@@ -180,41 +183,58 @@ function isOnline(userId) {
   return (global.__tmxOnline || new Set()).has(userId);
 }
 
+// Quantidade de mensagens pendentes para o usuário: mensagens que ele
+// ainda não viu, criadas depois da última vez que ele estava ativo
+// (quando foi para segundo plano, ou quando desconectou). Sem conteúdo,
+// só o número — a notificação nunca mostra o texto de ninguém.
+function pendingCount(userId) {
+  const { getAwaySince } = require('./socket');
+  const user = db.prepare('SELECT last_seen FROM users WHERE id=?').get(userId);
+  if (!user) return 0;
+  const since = getAwaySince(userId) || user.last_seen;
+  if (!since) return 0;
+  const row = db.prepare(`
+    SELECT COUNT(*) c FROM messages m
+    WHERE m.deleted_at IS NULL AND m.user_id != ? AND m.created_at >= ?
+    -- >= (e não >): as datas têm precisão de segundo, e uma mensagem criada
+    -- no mesmo segundo em que o usuário foi para o fundo (ou desconectou)
+    -- ainda é nova para ele; com > ela ficaria fora da conta.
+    AND (
+      (m.channel_id IS NOT NULL AND (
+        EXISTS (SELECT 1 FROM channels ch WHERE ch.id = m.channel_id AND ch.is_private = 0)
+        OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = m.channel_id AND cm.user_id = ?)
+      ))
+      OR (m.dm_id IS NOT NULL AND EXISTS (SELECT 1 FROM dms d WHERE d.id = m.dm_id AND (d.user1_id = ? OR d.user2_id = ?)))
+    )`).get(userId, since, userId, userId, userId);
+  return row ? row.c : 0;
+}
+
 // Decide e dispara o push de uma mensagem nova (canal ou DM).
 // pub é o objeto de publicMessage: { channel_id, dm_id, user_id, name, content,
 // image_path, media_type, image_view_once, ... }.
 // Regras: nunca para o remetente; quem já está com a conversa aberta não recebe;
 // quem está online em outra conversa só recebe se for mencionado (@username);
-// quem está offline recebe sempre. Mídia de visualização única nunca vaza conteúdo.
+// quem está offline recebe sempre.
+// A notificação é genérica e nunca mostra conteúdo: só avisa que há
+// mensagens novas e quantas estão pendentes.
 async function notifyNewMessage(pub) {
   if ((!configured && !fcm) || !pub) return;
   const { isUserViewing, isUserAway } = require('./socket');
   const senderId = pub.user_id;
   let recipients = [];
-  let title = 'TMX';
-  let url = '/';
+  const url = '/';
   if (pub.channel_id) {
     recipients = channelRecipients(pub.channel_id, senderId);
-    const ch = db.prepare('SELECT name FROM channels WHERE id=?').get(pub.channel_id);
-    title = `#${ch ? ch.name : 'canal'} — ${pub.name || 'TMX'}`;
-    url = '/';
   } else if (pub.dm_id) {
     const dm = db.prepare('SELECT * FROM dms WHERE id=?').get(pub.dm_id);
     if (!dm) return;
     recipients = [dm.user1_id === senderId ? dm.user2_id : dm.user1_id];
-    title = pub.name || 'TMX';
-    url = '/';
   } else return;
 
   const mentions = new Set([...(pub.content || '').matchAll(/@([\w.-]+)/g)].map(m => m[1].toLowerCase()));
   const mentionedIds = mentions.size
     ? db.prepare(`SELECT id, username FROM users WHERE lower(username) IN (${[...mentions].map(() => '?').join(',')})`).all(...mentions).map(r => r.id)
     : [];
-  let body;
-  if (pub.image_view_once) body = 'Nova mídia';
-  else if (pub.content) body = pub.content.length > 120 ? pub.content.slice(0, 120) + '…' : pub.content;
-  else if (pub.image_path) body = pub.media_type === 'video' ? 'Novo vídeo' : 'Nova foto';
-  else body = 'Nova mensagem';
 
   const tag = pub.channel_id ? 'channel-' + pub.channel_id : 'dm-' + pub.dm_id;
   for (const uid of recipients) {
@@ -224,15 +244,13 @@ async function notifyNewMessage(pub) {
     if (!userAway && isUserViewing(uid, { channel_id: pub.channel_id, dm_id: pub.dm_id })) continue;
     const mentioned = mentionedIds.includes(uid);
     if (isOnline(uid) && !userAway && !mentioned) continue; // online em outra conversa: só com menção
-    // Em DM, só o admin vê o nome de quem enviou na notificação.
-    let payloadTitle = title;
-    if (pub.dm_id) {
-      const r = db.prepare('SELECT role FROM users WHERE id=?').get(uid);
-      if (!r || r.role !== 'admin') payloadTitle = 'Conversa privada';
-    }
-    sendPushToUser(uid, { title: payloadTitle, body, tag, url }).catch(() => {});
+    // Notificação genérica, sem conteúdo: só avisa que há mensagens novas
+    // e quantas estão pendentes. Nada de quem enviou, onde, nem o texto.
+    const count = pendingCount(uid);
+    const body = count > 1 ? `Tem ${count} mensagens novas` : 'Tem 1 mensagem nova';
+    sendPushToUser(uid, { title: 'TMX', body, tag, url }).catch(() => {});
     // Push nativo para quem está no APK (token FCM); sem token, só Web Push.
-    sendFcmToUser(uid, { title: payloadTitle, body, tag, url }).catch(() => {});
+    sendFcmToUser(uid, { title: 'TMX', body, tag, url }).catch(() => {});
   }
 }
 
