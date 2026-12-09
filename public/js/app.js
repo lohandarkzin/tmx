@@ -345,6 +345,59 @@ $('#img-input').onchange = e => {
   rd.readAsDataURL(f);
 };
 $('#preview-cancel').onclick = () => { pendingImage = null; pendingGoogleItems = []; $('#preview').classList.add('hidden'); $('#preview-video').classList.add('hidden'); $('#preview-video').removeAttribute('src'); $('#img-input').value = ''; };
+// Marcar com @: ao digitar @ no campo de mensagem, mostra uma lista com
+// usuários e (para o admin) nomes cadastrados; tocar insere a marcação.
+// O usuário marcado recebe a notificação mesmo estando online.
+let mentionItems = [], mentionSel = 0;
+function mentionQuery() {
+  const input = $('#msg-input');
+  const before = input.value.slice(0, input.selectionStart);
+  const m = before.match(/@([\w.-]*)$/);
+  return m ? { query: m[1].toLowerCase(), start: before.length - m[0].length } : null;
+}
+function renderMentionList() {
+  const q = mentionQuery();
+  const box = $('#mention-list');
+  if (!q) { box.classList.add('hidden'); return; }
+  const list = [
+    ...users.filter(u => u.id !== me?.id && ((u.name || '').toLowerCase().includes(q.query) || (u.username || '').toLowerCase().includes(q.query)))
+      .map(u => ({ label: u.name, sub: '@' + u.username, color: u.color || '#7c3aed', insert: u.username })),
+    ...identities.filter(i => (i.name || '').toLowerCase().includes(q.query))
+      .map(i => ({ label: i.name, sub: 'nome cadastrado', color: i.color || '#7c3aed', insert: i.name })),
+  ];
+  mentionItems = list.slice(0, 8);
+  if (!mentionItems.length) { box.classList.add('hidden'); return; }
+  mentionSel = 0;
+  box.innerHTML = mentionItems.map((it, idx) =>
+    `<div data-idx="${idx}" class="${idx === mentionSel ? 'sel' : ''}"><span class="avatar-circle" style="background:${esc(it.color)}">${esc((it.label || '?')[0].toUpperCase())}</span> ${esc(it.label)} <span class="m-tag">${esc(it.sub)}</span></div>`).join('');
+  box.classList.remove('hidden');
+  box.querySelectorAll('div[data-idx]').forEach(el => el.onclick = () => pickMention(+el.dataset.idx));
+}
+function renderMentionSel() {
+  document.querySelectorAll('#mention-list div[data-idx]').forEach(el => el.classList.toggle('sel', +el.dataset.idx === mentionSel));
+}
+function pickMention(idx) {
+  const it = mentionItems[idx]; if (!it) return;
+  const input = $('#msg-input');
+  const q = mentionQuery(); if (!q) return;
+  const pos = input.selectionStart;
+  input.value = input.value.slice(0, q.start) + '@' + it.insert + ' ' + input.value.slice(pos);
+  const caret = q.start + it.insert.length + 2;
+  input.focus(); input.setSelectionRange(caret, caret);
+  $('#mention-list').classList.add('hidden');
+}
+$('#msg-input').addEventListener('input', renderMentionList);
+$('#msg-input').addEventListener('keydown', e => {
+  const box = $('#mention-list');
+  if (box.classList.contains('hidden')) return;
+  if (e.key === 'ArrowDown') { e.preventDefault(); mentionSel = Math.min(mentionSel + 1, mentionItems.length - 1); renderMentionSel(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); mentionSel = Math.max(mentionSel - 1, 0); renderMentionSel(); }
+  else if (e.key === 'Enter') { e.preventDefault(); pickMention(mentionSel); }
+  else if (e.key === 'Escape') { box.classList.add('hidden'); }
+});
+document.addEventListener('click', e => {
+  if (!e.target.closest('#mention-list') && e.target.id !== 'msg-input') $('#mention-list').classList.add('hidden');
+});
 $('#composer').onsubmit = async e => {
   e.preventDefault(); if (!current) return alert('Escolha um canal ou conversa');
   const attachments = [];
@@ -362,7 +415,7 @@ $('#composer').onsubmit = async e => {
         await api('/api/messages', { method: 'POST', body: JSON.stringify({ ...dest, content: i === 0 ? content : '', image_path: attachments[i].path, media_type: attachments[i].media_type, image_view_once: $('#view-once-check').checked, ...(identityId ? { identityId } : {}) }) });
       }
     }
-    $('#msg-input').value = ''; $('#view-once-check').checked = false;
+    $('#msg-input').value = ''; $('#view-once-check').checked = false; $('#mention-list').classList.add('hidden');
   } catch (err) { alert(err.message); }
 };
 $('#search-btn').onclick = async () => { const q = $('#search-input').value; if (!q) return; const r = await api('/api/search?q=' + encodeURIComponent(q)); $('#search-results').innerHTML = `<b>Usuários:</b> ${r.users.map(u => esc(u.name)).join(', ') || '—'}<br><b>Canais:</b> ${r.channels.map(c => esc(c.name)).join(', ') || '—'}<br><b>Mensagens:</b> ${r.messages.map(m => esc(m.content.slice(0, 60))).join('<br>') || '—'}`; };
