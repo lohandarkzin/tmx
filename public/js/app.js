@@ -431,12 +431,15 @@ function replyQuoteHtml(m) {
 function startReply(m) {
   replyingTo = { id: m.id, name: m.name, content: m.content, media_type: m.media_type, image_view_once: m.image_view_once };
   const bar = $('#reply-bar');
-  bar.innerHTML = `<span class="rb-text">↩️ Respondendo a <b>${esc(m.name || m.username)}</b>: ${esc(replySnippet(replyingTo))}</span><button type="button" id="reply-cancel">✕</button>`;
+  if (!bar) return; // página antiga em cache sem a barra de resposta
+  bar.innerHTML = `<span class="rb-text">↩️ Respondendo a <b>${esc(m.name || m.username)}</b>: ${esc(replySnippet(replyingTo))}</span><button type="button" id="reply-cancel" aria-label="Cancelar resposta">✕</button>`;
   bar.classList.remove('hidden');
-  $('#reply-cancel').onclick = cancelReply;
   $('#msg-input').focus();
 }
-function cancelReply() { replyingTo = null; $('#reply-bar').classList.add('hidden'); }
+function cancelReply() { replyingTo = null; const bar = $('#reply-bar'); if (bar) bar.classList.add('hidden'); }
+// O X da barra de resposta: delegado na barra (funciona mesmo se a barra
+// for remontada) e não depende do botão existir na hora do clique.
+$('#reply-bar').addEventListener('click', e => { if (e.target.closest('#reply-cancel')) cancelReply(); });
 $('#composer').onsubmit = async e => {
   e.preventDefault(); if (!current) return alert('Escolha um canal ou conversa');
   const attachments = [];
