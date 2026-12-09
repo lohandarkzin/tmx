@@ -1,0 +1,173 @@
+# TMX — Sistema web de chat em tempo real
+
+Chat completo e funcional: autenticação, canais, mensagens privadas, imagens
+(inclusive visualização única), mensagens agendadas pelo admin, painel
+administrativo, limpeza automática às 05:00, busca, presença online e temas
+claro/escuro. Frontend vanilla (sem build), backend Node 24 + Express +
+Socket.io, banco SQLite (`node:sqlite`).
+
+## Requisitos
+
+- Node.js 24+ e npm 10+
+- Nenhum serviço externo obrigatório (e-mail não é necessário: o token de
+  recuperação é devolvido na resposta em ambiente local)
+
+## Instalação e execução
+
+```bash
+cd tmx
+cp .env.example .env
+# edite o .env: JWT_SECRET e, se quiser, ADMIN_USERNAME/ADMIN_EMAIL/ADMIN_PASSWORD
+npm install
+npm start          # ou: npm run dev
+```
+
+Acesse http://localhost:3000
+
+## Primeiro administrador
+
+A senha **nunca** fica no código. No primeiro boot o TMX lê do `.env`:
+
+- `ADMIN_USERNAME` (padrão `admin`)
+- `ADMIN_EMAIL` (padrão `admin@tmx.local`)
+- `ADMIN_PASSWORD` — se vazio, o servidor **gera uma senha forte**,
+  imprime **uma única vez no console** e cria o admin com
+  `must_change_password=1`. A troca é obrigatória no primeiro login.
+
+Exemplo de saída no boot:
+
+```
+[TMX] ADMIN INICIAL CRIADO (senha gerada — aparece UMA VEZ)
+[TMX] Usuário: admin  |  E-mail: admin@tmx.local
+[TMX] Senha inicial: XxXxXxXxXxXxA1!
+```
+
+Para usar senha própria, defina `ADMIN_PASSWORD` no `.env` **antes** do
+primeiro boot (depois disso, troque-a pela tela de troca obrigatória ou pelo
+painel admin).
+
+## Como usar
+
+- **Cadastrar usuários:** tela de login → "Criar conta", ou Painel ADM →
+  "Criar usuário" (o admin define nome, usuário, e-mail, senha e papel).
+- **Criar canais:** Painel ADM → "Criar canal" (nome, descrição, privado ou
+  público). Canais padrão no seed: Geral, Avisos, Conversas. Usuário comum
+  não cria canais.
+- **Conversas privadas:** botão "DM" na lista de usuários ou "+ Nova
+  conversa". DM entre usuários depende da configuração `allow_dm`
+  (padrão: permitida); admin ↔ usuário sempre funciona.
+- **Imagens:** botão 📷 no compositor — pré-visualização antes do envio,
+  JPG/PNG/WEBP/GIF, máx. 5 MB. Marque "Visualização única" para a imagem
+  ficar bloqueada até o toque e expirar após a primeira abertura
+  (o admin pode ver novamente e excluir).
+- **Agendar mensagem (só admin):** Painel ADM → "Agendar mensagem".
+  Escolha canal ou destinatário, atalho rápido (5m, 10m, 15m, 30m, 1h, 2h,
+  6h, 12h, 1d) ou data/hora personalizada. A página "Mensagens agendadas"
+  mostra status (pendente/enviada/cancelada/falhou), tempo restante e
+  permite editar, cancelar e excluir. O envio é feito pelo servidor
+  (verificação a cada 30 s), sobrevive a fechar o navegador e a reiniciar
+  o servidor, e nunca envia duas vezes (reserva `sending` em transação).
+- **Limpeza automática:** todos os dias às **05:00** o servidor remove
+  mensagens mais antigas que a retenção configurada (padrão 30 dias).
+  Configurável no Painel ADM (ativar/desativar, retenção, apagar imagens)
+  e com botão "Rodar limpeza agora". Nunca apaga contas nem configurações.
+- **Busca:** campo no topo da barra lateral — usuários, mensagens e canais,
+  respeitando o acesso de cada usuário.
+- **Tema:** botão "🌙/☀️ Tema" — a preferência é salva por usuário.
+
+## Variáveis de ambiente
+
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `PORT` | 3000 | Porta do servidor |
+| `JWT_SECRET` | — | **Troque em produção.** Chave do JWT (cookie httpOnly, 7 dias) |
+| `ADMIN_USERNAME` / `ADMIN_EMAIL` / `ADMIN_PASSWORD` | admin / admin@tmx.local / (gerada) | Admin inicial |
+| `CORS_ORIGIN` | `http://localhost:3000` | Origem permitida |
+| `UPLOAD_MAX_MB` | 5 | Tamanho máximo de imagem |
+
+## Estrutura de pastas
+
+```
+tmx/
+  package.json  .env.example  .gitignore  Dockerfile  docker-compose.yml  README.md
+  server/
+    index.js        # entry: express + http + socket.io + cron
+    db.js           # node:sqlite, schema, seed (canais + admin)
+    auth.js         # bcrypt, JWT httpOnly, requireAuth/requireAdmin, socketAuth
+    socket.js       # presença, salas por canal/DM, broadcast
+    scheduler.js    # agendadas (30s) + limpeza diária 05:00
+    utils.js        # escape XSS, validação, publicUser/publicMessage
+    routes/ auth.js users.js channels.js messages.js dms.js
+            admin.js scheduled.js search.js uploads.js
+  public/
+    index.html  css/style.css  js/app.js  js/admin.js
+  uploads/  # imagens enviadas (gitignore)
+  data/     # tmx.db em runtime (gitignore)
+```
+
+## Principais endpoints
+
+- `GET /api/health` — saúde do servidor
+- `POST /api/auth/register|login|logout`, `GET /api/auth/me`,
+  `POST /api/auth/forgot|reset|change-password`
+- `GET/PUT /api/users`, `GET /api/channels`, `POST /api/channels` (admin)
+- `GET/POST/DELETE /api/messages`, `POST /api/messages/:id/view-once`
+- `GET/POST /api/dms`, `GET /api/search?q=`, `POST /api/uploads/image|avatar`
+- `GET /api/admin/dashboard|users|settings|logs`, `POST /api/admin/cleanup/run`
+- `GET/POST/PUT /api/admin/scheduled`, `POST /api/admin/scheduled/:id/cancel`
+
+Socket.io: eventos `message`, `message_deleted`, `presence`, `typing`,
+`unread`; salas `channel:<id>`, `dm:<id>`, `user:<id>`.
+
+## Segurança
+
+Helmet, CORS restrito, rate limiting (login: 5 tent./15 min; geral: 600/15 min),
+senhas com bcrypt, JWT em cookie httpOnly, queries parametrizadas
+(SQLite), escape de HTML no frontend, validação de upload (tipo e tamanho),
+verificação de permissão **sempre no backend** (admin, acesso a canal/DM,
+exclusão, agendamento).
+
+## Deploy com Docker / HTTPS
+
+### Opção A — VPS com script automático (recomendado)
+
+Num VPS Ubuntu/Debian, com o DNS do domínio já apontando para o IP do
+servidor (registro A):
+
+```bash
+git clone https://github.com/SEU-USUARIO/tmx.git
+cd tmx
+chmod +x scripts/deploy-vps.sh scripts/backup.sh
+sudo ./scripts/deploy-vps.sh
+```
+
+O script instala Docker e Caddy, pergunta o domínio e a senha do admin
+(sem mostrar na tela), gera um `JWT_SECRET` aleatório, cria o `.env`
+com `CORS_ORIGIN=https://SEU-DOMINIO`, sobe o TMX com
+`docker compose up --build -d` e configura o Caddy com HTTPS automático
+a partir do `Caddyfile` da raiz do projeto.
+
+Depois acesse `https://SEU-DOMINIO` e entre com o usuário admin.
+
+### Opção B — Manual / Railway / Render
+
+```bash
+docker compose up --build -d
+```
+
+O banco (`./data`) e os uploads (`./uploads`) são volumes persistentes.
+Em produção, coloque o TMX atrás de um reverse proxy (Nginx/Caddy) com
+HTTPS e certificado, defina `JWT_SECRET` e `ADMIN_PASSWORD` fortes via
+variáveis de ambiente e mantenha o `NODE_ENV=production` (o cookie passa
+a ser `Secure`). No Railway/Render, configure as mesmas variáveis e
+adicione volumes persistentes em `/app/data` e `/app/uploads`.
+
+### Backup
+
+```bash
+./scripts/backup.sh   # cria backups/tmx-backup-AAAA-MM-DD-HHMMSS.tar.gz
+```
+
+O script mantém os 7 backups mais recentes. Para restaurar: pare o
+TMX, extraia o `.tar.gz` na pasta do projeto e suba de novo.
+Guarde uma cópia do backup fora do servidor.

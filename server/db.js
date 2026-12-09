@@ -1,0 +1,156 @@
+const { DatabaseSync } = require('node:sqlite');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
+
+const DATA_DIR = path.join(__dirname, '..', 'data');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+const DB_PATH = path.join(DATA_DIR, 'tmx.db');
+const db = new DatabaseSync(DB_PATH);
+db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS users(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  username TEXT NOT NULL UNIQUE,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  avatar TEXT,
+  role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('admin','user')),
+  blocked INTEGER NOT NULL DEFAULT 0,
+  must_change_password INTEGER NOT NULL DEFAULT 0,
+  allow_dm INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  last_seen TEXT,
+  theme TEXT NOT NULL DEFAULT 'dark' CHECK(theme IN ('dark','light'))
+);
+CREATE TABLE IF NOT EXISTS sessions(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS channels(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  description TEXT DEFAULT '',
+  is_private INTEGER NOT NULL DEFAULT 0,
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS channel_members(
+  channel_id INTEGER NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY(channel_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS dms(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user1_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user2_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(user1_id, user2_id)
+);
+CREATE TABLE IF NOT EXISTS messages(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  channel_id INTEGER REFERENCES channels(id) ON DELETE CASCADE,
+  dm_id INTEGER REFERENCES dms(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  content TEXT NOT NULL DEFAULT '',
+  image_path TEXT,
+  image_view_once INTEGER NOT NULL DEFAULT 0,
+  viewed_by TEXT NOT NULL DEFAULT '[]',
+  viewed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  deleted_at TEXT,
+  edited_at TEXT,
+  CHECK((channel_id IS NOT NULL AND dm_id IS NULL) OR (channel_id IS NULL AND dm_id IS NOT NULL))
+);
+CREATE TABLE IF NOT EXISTS scheduled_messages(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  channel_id INTEGER REFERENCES channels(id) ON DELETE CASCADE,
+  dm_id INTEGER REFERENCES dms(id) ON DELETE CASCADE,
+  recipient_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  content TEXT NOT NULL,
+  send_at TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','sending','sent','cancelled','failed')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  sent_at TEXT
+);
+CREATE TABLE IF NOT EXISTS settings(
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS admin_logs(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  action TEXT NOT NULL,
+  details TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS password_resets(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages(channel_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_messages_dm ON messages(dm_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_messages_user ON messages(user_id);
+CREATE INDEX IF NOT EXISTS idx_logs_created ON admin_logs(created_at);
+`);
+
+function setting(key, def) {
+  const row = db.prepare('SELECT value FROM settings WHERE key=?').get(key);
+  return row ? row.value : def;
+}
+function setSetting(key, value) {
+  db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, String(value));
+}
+function logAdmin(userId, action, details = '') {
+  try { db.prepare('INSERT INTO admin_logs(user_id,action,details) VALUES(?,?,?)').run(userId, action, details); } catch (e) { console.error('logAdmin', e.message); }
+}
+// defaults
+for (const [k, v] of [['allow_dm','1'],['allow_user_delete_message','1'],['cleanup_enabled','1'],['cleanup_retention_days','30'],['cleanup_delete_images','0'],['cleanup_last_run','']]) {
+  if (setting(k, null) === null) setSetting(k, v);
+}
+// seed channels
+const chCount = db.prepare('SELECT COUNT(*) c FROM channels').get().c;
+if (chCount === 0) {
+  const ins = db.prepare('INSERT INTO channels(name,description,is_private,created_by) VALUES(?,?,0,NULL)');
+  for (const [n, d] of [['Geral','Conversa geral do TMX'],['Avisos','Avisos importantes'],['Conversas','Conversas livres']]) ins.run(n, d);
+  console.log('[TMX] Canais padrão criados: Geral, Avisos, Conversas');
+}
+// seed admin — senha NUNCA no código; via .env ou gerada
+function seedAdmin() {
+  const existing = db.prepare("SELECT id FROM users WHERE role='admin' LIMIT 1").get();
+  if (existing) return null;
+  const username = process.env.ADMIN_USERNAME || 'admin';
+  const email = process.env.ADMIN_EMAIL || 'admin@tmx.local';
+  let password = process.env.ADMIN_PASSWORD || '';
+  let generated = null;
+  if (!password) {
+    generated = crypto.randomBytes(12).toString('base64').replace(/[^A-Za-z0-9]/g, '').slice(0, 16) + 'A1!';
+    password = generated;
+  }
+  const hash = bcrypt.hashSync(password, 10);
+  db.prepare('INSERT INTO users(name,username,email,password_hash,role,must_change_password) VALUES(?,?,?,?,?,1)').run('Administrador', username, email, hash, 'admin');
+  if (generated) {
+    console.log('\n============================================================');
+    console.log('[TMX] ADMIN INICIAL CRIADO (senha gerada — aparece UMA VEZ)');
+    console.log(`[TMX] Usuário: ${username}  |  E-mail: ${email}`);
+    console.log(`[TMX] Senha inicial: ${generated}`);
+    console.log('[TMX] Troque a senha no primeiro login. Defina ADMIN_PASSWORD no .env para usar senha própria.');
+    console.log('============================================================\n');
+  } else {
+    console.log(`[TMX] Admin inicial criado: ${username} (troca de senha obrigatória no 1º login)`);
+  }
+  return generated;
+}
+const generatedAdminPassword = seedAdmin();
+
+module.exports = { db, setting, setSetting, logAdmin, generatedAdminPassword };

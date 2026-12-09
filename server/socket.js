@@ -1,0 +1,52 @@
+const { Server } = require('socket.io');
+const { db } = require('./db');
+const { socketAuth } = require('./auth');
+const { publicMessage } = require('./utils');
+let io;
+const online = new Set();
+global.__tmxOnline = online;
+
+function initSocket(server) {
+  io = new Server(server, { cors: { origin: process.env.CORS_ORIGIN || true, credentials: true } });
+  io.use(socketAuth);
+  io.on('connection', (socket) => {
+    const uid = socket.userId;
+    online.add(uid);
+    db.prepare("UPDATE users SET last_seen=datetime('now') WHERE id=?").run(uid);
+    socket.join('user:' + uid);
+    io.emit('presence', { userId: uid, online: true });
+    socket.on('join', ({ channel_id, dm_id }) => {
+      if (channel_id) socket.join('channel:' + channel_id);
+      if (dm_id) socket.join('dm:' + dm_id);
+    });
+    socket.on('leave', ({ channel_id, dm_id }) => {
+      if (channel_id) socket.leave('channel:' + channel_id);
+      if (dm_id) socket.leave('dm:' + dm_id);
+    });
+    socket.on('typing', (data) => {
+      if (data.channel_id) socket.to('channel:' + data.channel_id).emit('typing', { userId: uid, username: socket.user.username, ...data });
+      if (data.dm_id) socket.to('dm:' + data.dm_id).emit('typing', { userId: uid, username: socket.user.username, ...data });
+    });
+    socket.on('heartbeat', () => { db.prepare("UPDATE users SET last_seen=datetime('now') WHERE id=?").run(uid); });
+    socket.on('disconnect', () => {
+      // só marca offline se não houver outra conexão do mesmo usuário
+      const still = [...io.sockets.sockets.values()].some(s => s.userId === uid);
+      if (!still) { online.delete(uid); db.prepare("UPDATE users SET last_seen=datetime('now') WHERE id=?").run(uid); io.emit('presence', { userId: uid, online: false }); }
+    });
+  });
+  // helpers usados pelas rotas REST
+  global.__tmxEmit = (msg) => {
+    if (!io) return;
+    if (msg.channel_id) io.to('channel:' + msg.channel_id).emit('message', msg);
+    if (msg.dm_id) {
+      io.to('dm:' + msg.dm_id).emit('message', msg);
+      const dm = db.prepare('SELECT * FROM dms WHERE id=?').get(msg.dm_id);
+      if (dm) { io.to('user:' + dm.user1_id).emit('message', msg); io.to('user:' + dm.user2_id).emit('message', msg); }
+    }
+    io.emit('unread', { channel_id: msg.channel_id, dm_id: msg.dm_id, message: msg });
+  };
+  global.__tmxEmitDelete = (data) => { if (io) { if (data.channel_id) io.to('channel:' + data.channel_id).emit('message_deleted', data); if (data.dm_id) io.to('dm:' + data.dm_id).emit('message_deleted', data); } };
+  return io;
+}
+function getIo() { return io; }
+module.exports = { initSocket, getIo, online };

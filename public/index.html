@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TMX — Chat em tempo real</title>
+<link rel="stylesheet" href="/css/style.css">
+<script src="/socket.io/socket.io.js"></script>
+</head>
+<body>
+<div id="auth-screen" class="auth-wrap hidden">
+  <div class="auth-card">
+    <h1>TMX</h1><p class="muted">Chat em tempo real</p>
+    <div class="tabs"><button id="tab-login" class="active">Entrar</button><button id="tab-register">Criar conta</button><button id="tab-forgot">Recuperar acesso</button></div>
+    <form id="login-form"><input id="login-id" placeholder="Usuário ou e-mail" required><input id="login-pass" type="password" placeholder="Senha" required><button type="submit">Entrar</button><p class="error" id="login-err"></p></form>
+    <form id="register-form" class="hidden"><input id="reg-name" placeholder="Nome completo" required><input id="reg-user" placeholder="Nome de usuário" required><input id="reg-email" type="email" placeholder="E-mail" required><input id="reg-pass" type="password" placeholder="Senha (6+ caracteres)" required><button type="submit">Criar conta</button><p class="error" id="reg-err"></p></form>
+    <form id="forgot-form" class="hidden"><input id="forgot-email" type="email" placeholder="Seu e-mail" required><button type="submit">Gerar token</button><p id="forgot-msg" class="muted"></p><input id="reset-token" placeholder="Token recebido"><input id="reset-pass" type="password" placeholder="Nova senha"><button type="button" id="reset-btn">Redefinir senha</button><p class="error" id="reset-err"></p></form>
+  </div>
+</div>
+
+<div id="must-change" class="auth-wrap hidden"><div class="auth-card"><h2>Troca de senha obrigatória</h2><p class="muted">Você está usando a senha inicial. Defina uma nova senha para continuar.</p><input id="new-pass" type="password" placeholder="Nova senha (6+ caracteres)"><button id="change-pass-btn">Salvar nova senha</button><p class="error" id="change-err"></p></div></div>
+
+<div id="app" class="hidden">
+  <aside id="sidebar">
+    <div class="brand">TMX <span id="me-name"></span></div>
+    <div class="search-row"><input id="search-input" placeholder="Buscar usuários, mensagens, canais…"><button id="search-btn">Buscar</button></div>
+    <div id="search-results"></div>
+    <h3>Canais</h3><div id="channel-list"></div>
+    <h3>Conversas privadas</h3><div id="dm-list"></div><button id="new-dm-btn">+ Nova conversa</button>
+    <div class="side-footer">
+      <button id="theme-btn">🌙/☀️ Tema</button>
+      <button id="profile-btn">Meu perfil</button>
+      <button id="admin-btn" class="hidden">Painel ADM</button>
+      <button id="logout-btn">Sair</button>
+    </div>
+  </aside>
+  <main id="main">
+    <header id="chat-header"><button id="menu-btn">☰</button><span id="chat-title">Escolha um canal</span><span id="online-count"></span></header>
+    <div id="messages"></div>
+    <div id="typing"></div>
+    <div id="preview" class="hidden"><img id="preview-img"><label><input type="checkbox" id="view-once-check"> Visualização única</label><button id="preview-cancel">Cancelar</button></div>
+    <form id="composer"><input id="msg-input" placeholder="Digite uma mensagem…" autocomplete="off"><input type="file" id="img-input" accept="image/jpeg,image/png,image/webp,image/gif" hidden><button type="button" id="img-btn">📷</button><button type="submit">Enviar</button></form>
+  </main>
+  <aside id="users-panel"><h3>Usuários</h3><div id="user-list"></div></aside>
+</div>
+
+<div id="profile-modal" class="modal hidden"><div class="modal-card"><h2>Meu perfil</h2><input id="pf-name" placeholder="Nome"><input id="pf-avatar" placeholder="URL da foto (ou envie abaixo)"><input type="file" id="pf-avatar-file" accept="image/*"><input id="pf-current" type="password" placeholder="Senha atual"><input id="pf-new" type="password" placeholder="Nova senha"><button id="pf-save">Salvar</button><button id="pf-close">Fechar</button><p id="pf-msg"></p></div></div>
+
+<div id="admin-panel" class="modal hidden"><div class="modal-card wide"><h2>Painel Administrativo</h2><button id="admin-close">Fechar</button><div id="admin-content">Carregando…</div></div></div>
+<script src="/js/app.js"></script>
+<script src="/js/admin.js"></script>
+</body>
+</html>

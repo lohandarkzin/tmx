@@ -1,0 +1,20 @@
+# TMX — Caddyfile (HTTPS automático)
+# Troque tmx.seudominio.com pelo seu domínio.
+# O DNS do domínio precisa apontar para o IP do VPS (registro A)
+# antes de subir o Caddy, senão o certificado não é emitido.
+#
+# Uso manual:
+#   sudo cp Caddyfile /etc/caddy/Caddyfile
+#   sudo sed -i 's/tmx.seudominio.com/SEU-DOMINIO/' /etc/caddy/Caddyfile
+#   sudo systemctl reload caddy
+#
+# O script scripts/deploy-vps.sh faz isso automaticamente.
+
+tmx.seudominio.com {
+	encode gzip
+	reverse_proxy localhost:3000
+
+	# O TMX já envia os cabeçalhos de segurança via Helmet.
+	# Aqui só garantimos que o proxy não quebre o WebSocket.
+	header_up X-Forwarded-Proto {scheme}
+}

@@ -1,0 +1,51 @@
+// .env simples (sem dependência extra)
+try { const fs0 = require('fs'); const p0 = require('path').join(__dirname, '..', '.env'); if (fs0.existsSync(p0)) for (const line of fs0.readFileSync(p0, 'utf8').split('\n')) { const m = line.match(/^\s*([A-Z_]+)=(.*)$/); if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim(); } } catch {}
+const express = require('express');
+const http = require('http');
+const path = require('path');
+const helmet = require('helmet');
+const cors = require('cors');
+const cookieParser = require('cookie-parser');
+const rateLimit = require('express-rate-limit');
+require('./db'); // schema + seed admin/canais
+const { initSocket } = require('./socket');
+const { startScheduler } = require('./scheduler');
+
+const app = express();
+const server = http.createServer(app);
+const PORT = process.env.PORT || 3000;
+app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false }));
+app.use(cors({ origin: process.env.CORS_ORIGIN || true, credentials: true }));
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true }));
+app.use(cookieParser());
+app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
+app.use(express.static(path.join(__dirname, '..', 'public')));
+
+const generalLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 600, standardHeaders: true, legacyHeaders: false });
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 5, message: { error: 'Muitas tentativas. Tente novamente em 15 minutos.' }, standardHeaders: true, legacyHeaders: false });
+app.use('/api/', generalLimiter);
+app.use('/api/auth/login', loginLimiter);
+app.use('/api/auth/register', loginLimiter);
+
+app.get('/api/health', (req, res) => res.json({ ok: true, service: 'TMX', time: new Date().toISOString() }));
+app.use('/api/auth', require('./routes/auth'));
+app.use('/api/users', require('./routes/users'));
+app.use('/api/channels', require('./routes/channels'));
+app.use('/api/messages', require('./routes/messages'));
+app.use('/api/dms', require('./routes/dms'));
+app.use('/api/admin', require('./routes/admin'));
+app.use('/api/admin/scheduled', require('./routes/scheduled'));
+app.use('/api/search', require('./routes/search'));
+app.use('/api/uploads', require('./routes/uploads'));
+// SPA fallback
+app.get('*', (req, res) => {
+  if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'Rota não encontrada' });
+  res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
+});
+app.use((err, req, res, next) => { console.error(err); res.status(500).json({ error: 'Erro interno do servidor' }); });
+
+initSocket(server);
+startScheduler();
+server.listen(PORT, () => console.log(`[TMX] Servidor rodando em http://localhost:${PORT}`));
+module.exports = { app, server };

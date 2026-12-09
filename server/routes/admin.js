@@ -1,0 +1,85 @@
+const express = require('express');
+const bcrypt = require('bcryptjs');
+const { db, setting, setSetting, logAdmin } = require('../db');
+const { requireAuth, requireAdmin } = require('../auth');
+const { sanitizeText, isValidUsername, isValidEmail, isValidPassword, publicUser } = require('../utils');
+const router = express.Router();
+router.use(requireAuth, requireAdmin);
+
+router.get('/dashboard', (req, res) => {
+  const totalUsers = db.prepare('SELECT COUNT(*) c FROM users').get().c;
+  const totalMessages = db.prepare('SELECT COUNT(*) c FROM messages WHERE deleted_at IS NULL').get().c;
+  const totalChannels = db.prepare('SELECT COUNT(*) c FROM channels').get().c;
+  const pendingScheduled = db.prepare("SELECT COUNT(*) c FROM scheduled_messages WHERE status='pending'").get().c;
+  const online = (global.__tmxOnline || new Set()).size;
+  const recent = db.prepare(`SELECT m.id,m.content,m.created_at,u.username,u.name FROM messages m JOIN users u ON u.id=m.user_id WHERE m.deleted_at IS NULL ORDER BY m.id DESC LIMIT 10`).all();
+  const logs = db.prepare('SELECT * FROM admin_logs ORDER BY id DESC LIMIT 20').all();
+  res.json({ totalUsers, totalMessages, totalChannels, pendingScheduled, online, recent, logs });
+});
+router.get('/users', (req, res) => res.json({ users: db.prepare('SELECT * FROM users ORDER BY id').all().map(publicUser) }));
+router.post('/users', (req, res) => {
+  const name = sanitizeText(req.body.name, 100), username = sanitizeText(req.body.username, 30), email = sanitizeText(req.body.email, 120).toLowerCase(), password = req.body.password, role = req.body.role === 'admin' ? 'admin' : 'user';
+  if (!name || !isValidUsername(username) || !isValidEmail(email) || !isValidPassword(password)) return res.status(400).json({ error: 'Dados inválidos' });
+  if (db.prepare('SELECT id FROM users WHERE username=? OR email=?').get(username, email)) return res.status(409).json({ error: 'Usuário ou e-mail já existe' });
+  const info = db.prepare('INSERT INTO users(name,username,email,password_hash,role,allow_dm) VALUES(?,?,?,?,?,?)').run(name, username, email, bcrypt.hashSync(password, 10), role, req.body.allow_dm === false ? 0 : 1);
+  for (const c of db.prepare('SELECT id FROM channels WHERE is_private=0').all()) db.prepare('INSERT OR IGNORE INTO channel_members(channel_id,user_id) VALUES(?,?)').run(c.id, info.lastInsertRowid);
+  logAdmin(req.user.id, 'create_user', username);
+  res.status(201).json({ user: publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(info.lastInsertRowid)) });
+});
+router.put('/users/:id', (req, res) => {
+  const u = db.prepare('SELECT * FROM users WHERE id=?').get(req.params.id);
+  if (!u) return res.status(404).json({ error: 'Usuário não encontrado' });
+  if (req.body.name) db.prepare('UPDATE users SET name=? WHERE id=?').run(sanitizeText(req.body.name, 100), u.id);
+  if (req.body.username && isValidUsername(req.body.username)) db.prepare('UPDATE users SET username=? WHERE id=?').run(req.body.username, u.id);
+  if (req.body.role === 'admin' || req.body.role === 'user') db.prepare('UPDATE users SET role=? WHERE id=?').run(req.body.role, u.id);
+  if (req.body.allow_dm !== undefined) db.prepare('UPDATE users SET allow_dm=? WHERE id=?').run(req.body.allow_dm ? 1 : 0, u.id);
+  if (req.body.password && isValidPassword(req.body.password)) db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(bcrypt.hashSync(req.body.password, 10), u.id);
+  if (Array.isArray(req.body.channelIds)) {
+    db.prepare('DELETE FROM channel_members WHERE user_id=?').run(u.id);
+    for (const cid of req.body.channelIds) db.prepare('INSERT INTO channel_members(channel_id,user_id) VALUES(?,?)').run(cid, u.id);
+  }
+  logAdmin(req.user.id, 'update_user', u.username);
+  res.json({ user: publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(u.id)) });
+});
+router.post('/users/:id/block', (req, res) => {
+  const u = db.prepare('SELECT * FROM users WHERE id=?').get(req.params.id);
+  if (!u) return res.status(404).json({ error: 'Usuário não encontrado' });
+  if (u.id === req.user.id) return res.status(400).json({ error: 'Não é possível bloquear a si mesmo' });
+  db.prepare('UPDATE users SET blocked=? WHERE id=?').run(req.body.blocked ? 1 : 0, u.id);
+  logAdmin(req.user.id, req.body.blocked ? 'block_user' : 'unblock_user', u.username);
+  res.json({ ok: true });
+});
+router.delete('/users/:id', (req, res) => {
+  const u = db.prepare('SELECT * FROM users WHERE id=?').get(req.params.id);
+  if (!u) return res.status(404).json({ error: 'Usuário não encontrado' });
+  if (u.id === req.user.id) return res.status(400).json({ error: 'Não é possível excluir a si mesmo' });
+  db.prepare('DELETE FROM users WHERE id=?').run(u.id);
+  logAdmin(req.user.id, 'delete_user', u.username);
+  res.json({ ok: true });
+});
+router.post('/users/:id/reset-password', (req, res) => {
+  const u = db.prepare('SELECT * FROM users WHERE id=?').get(req.params.id);
+  if (!u) return res.status(404).json({ error: 'Usuário não encontrado' });
+  const pw = req.body.password;
+  if (!isValidPassword(pw)) return res.status(400).json({ error: 'Senha precisa de 6+ caracteres' });
+  db.prepare('UPDATE users SET password_hash=?, must_change_password=1 WHERE id=?').run(bcrypt.hashSync(pw, 10), u.id);
+  logAdmin(req.user.id, 'reset_password', u.username);
+  res.json({ ok: true });
+});
+router.get('/settings', (req, res) => res.json({ settings: { allow_dm: setting('allow_dm', '1'), allow_user_delete_message: setting('allow_user_delete_message', '1'), cleanup_enabled: setting('cleanup_enabled', '1'), cleanup_retention_days: setting('cleanup_retention_days', '30'), cleanup_delete_images: setting('cleanup_delete_images', '0'), cleanup_last_run: setting('cleanup_last_run', '') } }));
+router.put('/settings', (req, res) => {
+  for (const k of ['allow_dm', 'allow_user_delete_message', 'cleanup_enabled', 'cleanup_delete_images']) if (req.body[k] !== undefined) setSetting(k, req.body[k] ? '1' : '0');
+  if (req.body.cleanup_retention_days !== undefined) { const d = parseInt(req.body.cleanup_retention_days, 10); if (d >= 1 && d <= 365) setSetting('cleanup_retention_days', String(d)); }
+  logAdmin(req.user.id, 'update_settings', JSON.stringify(req.body));
+  res.json({ ok: true });
+});
+router.post('/cleanup/run', (req, res) => {
+  const { runCleanup } = require('../scheduler');
+  const result = runCleanup();
+  res.json({ ok: true, ...result });
+});
+router.get('/logs', (req, res) => {
+  const limit = Math.min(parseInt(req.query.limit || '100', 10) || 100, 500);
+  res.json({ logs: db.prepare('SELECT l.*, u.username FROM admin_logs l LEFT JOIN users u ON u.id=l.user_id ORDER BY l.id DESC LIMIT ?').all(limit) });
+});
+module.exports = router;

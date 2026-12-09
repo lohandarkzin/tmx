@@ -1,0 +1,51 @@
+// TMX — painel admin (js/admin.js)
+async function apiA(p, o = {}) { const r = await fetch(p, { headers: { 'Content-Type': 'application/json' }, ...o }); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'Erro'); return d; }
+function fmtLeft(ms) { if (ms <= 0) return 'agora'; const s = Math.floor(ms / 1000); if (s < 60) return s + 's'; const m = Math.floor(s / 60); if (m < 60) return m + ' min'; const h = Math.floor(m / 60); if (h < 24) return h + 'h'; return Math.floor(h / 24) + 'd'; }
+async function openAdmin() {
+  $('#admin-panel').classList.remove('hidden');
+  const el = $('#admin-content'); el.innerHTML = 'Carregando…';
+  try {
+    const dash = await apiA('/api/admin/dashboard');
+    const users = await apiA('/api/admin/users');
+    const sched = await apiA('/api/admin/scheduled');
+    const settings = await apiA('/api/admin/settings');
+    const chans = await apiA('/api/channels');
+    const s = settings.settings;
+    el.innerHTML = `
+    <h3>Dashboard</h3><p>Usuários: <b>${dash.totalUsers}</b> • Online: <b>${dash.online}</b> • Mensagens: <b>${dash.totalMessages}</b> • Canais: <b>${dash.totalChannels}</b> • Agendadas pendentes: <b>${dash.pendingScheduled}</b></p>
+    <h3>Agendar mensagem (só admin)</h3>
+    <textarea id="sch-content" placeholder="Mensagem…"></textarea>
+    <select id="sch-channel"><option value="">— Canal —</option>${chans.channels.map(c => `<option value="${c.id}"># ${c.name}</option>`).join('')}</select>
+    <select id="sch-user"><option value="">— ou destinatário (DM) —</option>${users.users.map(u => `<option value="${u.id}">${u.name} (@${u.username})</option>`).join('')}</select>
+    <div>${[['5m', 5], ['10m', 10], ['15m', 15], ['30m', 30], ['1h', 60], ['2h', 120], ['6h', 360], ['12h', 720], ['1d', 1440]].map(([l, m]) => `<button data-quick="${m}">${l}</button>`).join(' ')}</div>
+    <input type="datetime-local" id="sch-datetime"><button id="sch-save">Agendar</button><p id="sch-msg"></p>
+    <h3>Mensagens agendadas</h3><table><tr><th>Mensagem</th><th>Destino</th><th>Enviar em</th><th>Restante</th><th>Status</th><th>Ações</th></tr>
+    ${sched.scheduled.map(x => `<tr><td>${x.content.slice(0, 60)}</td><td>${x.channel_name ? '#' + x.channel_name : '@' + (x.recipient_username || '')}</td><td>${new Date(x.send_at).toLocaleString('pt-BR')}</td><td>${x.status === 'pending' ? fmtLeft(x.time_left_ms) : '—'}</td><td>${x.status}</td><td>${x.status === 'pending' ? `<button data-cancel="${x.id}">Cancelar</button>` : ''} <button data-dels="${x.id}">Excluir</button></td></tr>`).join('')}</table>
+    <h3>Usuários</h3><table><tr><th>Nome</th><th>Usuário</th><th>Papel</th><th>Bloqueado</th><th>Ações</th></tr>
+    ${users.users.map(u => `<tr><td>${u.name}</td><td>@${u.username}</td><td>${u.role}</td><td>${u.blocked ? 'Sim' : 'Não'}</td><td><button data-block="${u.id}" data-b="${u.blocked ? 0 : 1}">${u.blocked ? 'Desbloquear' : 'Bloquear'}</button> <button data-deluser="${u.id}">Excluir</button></td></tr>`).join('')}</table>
+    <h3>Criar usuário</h3><input id="nu-name" placeholder="Nome"><input id="nu-user" placeholder="Usuário"><input id="nu-email" placeholder="E-mail"><input id="nu-pass" type="password" placeholder="Senha"><select id="nu-role"><option value="user">Usuário</option><option value="admin">Admin</option></select><button id="nu-save">Criar</button>
+    <h3>Criar canal</h3><input id="nc-name" placeholder="Nome do canal"><input id="nc-desc" placeholder="Descrição"><label><input type="checkbox" id="nc-priv"> Privado</label><button id="nc-save">Criar canal</button>
+    <h3>Configurações</h3>
+    <label><input type="checkbox" id="set-dm" ${s.allow_dm === '1' ? 'checked' : ''}> Permitir DM entre usuários</label><br>
+    <label><input type="checkbox" id="set-del" ${s.allow_user_delete_message === '1' ? 'checked' : ''}> Usuário pode excluir a própria mensagem</label><br>
+    <label><input type="checkbox" id="set-clean" ${s.cleanup_enabled === '1' ? 'checked' : ''}> Limpeza automática às 05:00</label><br>
+    Retenção (dias): <input id="set-ret" type="number" value="${s.cleanup_retention_days}" style="width:80px"> <label><input type="checkbox" id="set-delimg" ${s.cleanup_delete_images === '1' ? 'checked' : ''}> Apagar imagens na limpeza</label>
+    <p class="muted">Última limpeza: ${s.cleanup_last_run || 'nunca'}</p>
+    <button id="set-save">Salvar configurações</button> <button id="clean-run">Rodar limpeza agora</button>
+    <h3>Logs administrativos</h3><table>${dash.logs.map(l => `<tr><td>${new Date(l.created_at).toLocaleString('pt-BR')}</td><td>${l.action}</td><td>${l.details || ''}</td></tr>`).join('')}</table>`;
+    document.querySelectorAll('[data-quick]').forEach(b => b.onclick = () => { const d = new Date(Date.now() + (+b.dataset.quick) * 60000); $('#sch-datetime').value = d.toISOString().slice(0, 16); });
+    $('#sch-save').onclick = async () => { try { const body = { content: $('#sch-content').value, send_at: new Date($('#sch-datetime').value).toISOString() }; if ($('#sch-channel').value) body.channel_id = +$('#sch-channel').value; else if ($('#sch-user').value) body.recipient_id = +$('#sch-user').value; await apiA('/api/admin/scheduled', { method: 'POST', body: JSON.stringify(body) }); $('#sch-msg').textContent = 'Agendada com sucesso.'; openAdmin(); } catch (e) { $('#sch-msg').textContent = e.message; } };
+    document.querySelectorAll('[data-cancel]').forEach(b => b.onclick = async () => { await apiA('/api/admin/scheduled/' + b.dataset.cancel + '/cancel', { method: 'POST' }); openAdmin(); });
+    document.querySelectorAll('[data-dels]').forEach(b => b.onclick = async () => { if (confirm('Excluir agendamento?')) { await apiA('/api/admin/scheduled/' + b.dataset.dels, { method: 'DELETE' }); openAdmin(); } });
+    document.querySelectorAll('[data-block]').forEach(b => b.onclick = async () => { await apiA('/api/admin/users/' + b.dataset.block + '/block', { method: 'POST', body: JSON.stringify({ blocked: +b.dataset.b === 1 }) }); openAdmin(); });
+    document.querySelectorAll('[data-deluser]').forEach(b => b.onclick = async () => { if (confirm('Excluir usuário?')) { await apiA('/api/admin/users/' + b.dataset.deluser, { method: 'DELETE' }); openAdmin(); } });
+    $('#nu-save').onclick = async () => { try { await apiA('/api/admin/users', { method: 'POST', body: JSON.stringify({ name: $('#nu-name').value, username: $('#nu-user').value, email: $('#nu-email').value, password: $('#nu-pass').value, role: $('#nu-role').value }) }); openAdmin(); } catch (e) { alert(e.message); } };
+    $('#nc-save').onclick = async () => { try { await apiA('/api/channels', { method: 'POST', body: JSON.stringify({ name: $('#nc-name').value, description: $('#nc-desc').value, is_private: $('#nc-priv').checked }) }); openAdmin(); } catch (e) { alert(e.message); } };
+    $('#set-save').onclick = async () => { await apiA('/api/admin/settings', { method: 'PUT', body: JSON.stringify({ allow_dm: $('#set-dm').checked, allow_user_delete_message: $('#set-del').checked, cleanup_enabled: $('#set-clean').checked, cleanup_retention_days: +$('#set-ret').value, cleanup_delete_images: $('#set-delimg').checked }) }); alert('Configurações salvas.'); };
+    $('#clean-run').onclick = async () => { const r = await apiA('/api/admin/cleanup/run', { method: 'POST' }); alert('Limpeza concluída: ' + r.cleaned + ' mensagens removidas.'); openAdmin(); };
+  } catch (e) { el.innerHTML = 'Erro: ' + e.message; }
+}
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('admin-btn')?.addEventListener('click', openAdmin);
+  document.getElementById('admin-close')?.addEventListener('click', () => document.getElementById('admin-panel').classList.add('hidden'));
+});
