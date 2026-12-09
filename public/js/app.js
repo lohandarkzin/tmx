@@ -20,10 +20,17 @@ async function loadIdentities() {
   try {
     const r = await api('/api/admin/identities'); identities = r.identities || [];
     const sel = $('#send-as');
+    // O nome escolhido fica até o admin trocar: guarda a seleção antes de
+    // remontar a lista (a lista é recarregada quando alguém entra/sai).
+    let prev = sel.value;
+    try { if (!prev) prev = localStorage.getItem('tmx-send-as') || ''; } catch {}
     sel.innerHTML = '<option value="">Enviar como eu</option>' + identities.map(i => `<option value="${i.id}">${esc(i.name)}</option>`).join('');
+    sel.value = identities.some(i => String(i.id) === String(prev)) ? prev : '';
     sel.classList.remove('hidden');
   } catch {}
 }
+// Lembra o nome escolhido mesmo fechando e abrindo o app.
+$('#send-as').addEventListener('change', e => { try { localStorage.setItem('tmx-send-as', e.target.value); } catch {} });
 async function loadAll() {
   const ch = await api('/api/channels'); channels = ch.channels;
   const dm = await api('/api/dms'); dms = dm.dms;
