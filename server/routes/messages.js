@@ -2,8 +2,8 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const { db, logAdmin, UPLOAD_DIR, markRead } = require('../db');
-const { requireAuth } = require('../auth');
-const { sanitizeText, publicMessage } = require('../utils');
+const { requireAuth, requireAdmin } = require('../auth');
+const { sanitizeText, publicMessage, userColorFor, toISO } = require('../utils');
 const { resolveIdentityForSend } = require('../identity');
 const { canAccess } = require('./channels');
 const router = express.Router();
@@ -27,7 +27,19 @@ router.get('/', requireAuth, (req, res) => {
   const convKey = req.query.channel_id ? 'c' + req.query.channel_id : 'd' + req.query.dm_id;
   const latest = db.prepare(`SELECT MAX(id) AS id FROM messages WHERE ${req.query.channel_id ? 'channel_id' : 'dm_id'}=? AND deleted_at IS NULL`).get(req.query.channel_id || req.query.dm_id);
   if (latest && latest.id) markRead(req.user.id, convKey, latest.id);
+  // As mensagens mostradas contam como visualizadas por quem está lendo
+  // (para o admin ver quem viu cada mensagem). Não marca as próprias.
+  const markSeen = db.prepare('INSERT OR IGNORE INTO message_reads(message_id, user_id) VALUES(?, ?)');
+  for (const row of rows) if (row.user_id !== req.user.id) markSeen.run(row.id, req.user.id);
   res.json({ messages: rows.reverse().map(m => publicMessage(m, req.user)) });
+});
+
+// GET /api/messages/:id/reads — só admin: quem visualizou a mensagem.
+router.get('/:id/reads', requireAuth, requireAdmin, (req, res) => {
+  const m = db.prepare('SELECT * FROM messages WHERE id=?').get(req.params.id);
+  if (!m) return res.status(404).json({ error: 'Mensagem não encontrada' });
+  const rows = db.prepare(`SELECT u.id, u.name, u.username, u.color, r.read_at FROM message_reads r JOIN users u ON u.id=r.user_id WHERE r.message_id=? ORDER BY r.read_at`).all(m.id);
+  res.json({ reads: rows.map(r => ({ id: r.id, name: r.name, username: r.username, color: userColorFor({ id: r.id, color: r.color }), read_at: toISO(r.read_at) })) });
 });
 
 // POST /api/messages

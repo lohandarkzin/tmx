@@ -93,11 +93,26 @@ function addMessage(m, scroll = true) {
   const who = m.isIdentity
     ? `<span class="identity-badge" style="background:${esc(m.identityColor || '#7c3aed')}">${esc(m.name || m.username)}</span>`
     : (current?.type === 'dm' && me.role !== 'admin' ? (m.user_id === me.id ? 'Você' : 'Conversa privada') : `<span style="color:${esc(m.color || '#fff')};font-weight:700">${esc(m.name || m.username)}</span>`);
-  div.innerHTML = `<div class="meta">${who} <span class="time">${new Date(m.created_at).toLocaleString('pt-BR')}</span><span class="reply-btn" data-reply="${m.id}">↩️ Responder</span>${me.role === 'admin' ? `<span class="del" data-del="${m.id}">🗑️ excluir</span>` : ''}</div>${replyQuoteHtml(m)}<div>${esc(m.content).replace(/@(\w+)/g, '<b>@$1</b>')}</div>${img}`;
+  div.innerHTML = `<div class="meta">${who} <span class="time">${new Date(m.created_at).toLocaleString('pt-BR')}</span><span class="reply-btn" data-reply="${m.id}">↩️ Responder</span>${me.role === 'admin' ? `<span class="del" data-del="${m.id}">🗑️ excluir</span><span class="seen-btn" data-seen="${m.id}" title="Ver quem visualizou">👁️</span>` : ''}</div>${replyQuoteHtml(m)}<div>${esc(m.content).replace(/@(\w+)/g, '<b>@$1</b>')}</div>${img}`;
   $('#messages').appendChild(div);
   div.querySelector('[data-reply]')?.addEventListener('click', () => startReply(m));
   div.querySelector('.quote')?.addEventListener('click', () => { const orig = m.reply_to && document.querySelector(`.msg[data-id="${m.reply_to.id}"]`); if (orig) orig.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
   div.querySelector('[data-del]')?.addEventListener('click', async () => { if (confirm('Excluir esta mensagem?')) { try { await api('/api/messages/' + m.id, { method: 'DELETE' }); div.remove(); } catch (e) { alert(e.message); } } });
+  // Só o admin vê quem visualizou: toca no 👁️ e mostra a lista abaixo da mensagem.
+  div.querySelector('[data-seen]')?.addEventListener('click', async () => {
+    let list = div.querySelector('.seen-list');
+    if (list) { list.classList.toggle('hidden'); return; }
+    list = document.createElement('div');
+    list.className = 'seen-list';
+    list.innerHTML = '<p class="muted">Carregando…</p>';
+    div.appendChild(list);
+    try {
+      const r = await api('/api/messages/' + m.id + '/reads');
+      list.innerHTML = r.reads.length
+        ? '<b>Visualizado por:</b><br>' + r.reads.map(u => `<span style="color:${esc(u.color || '#fff')};font-weight:700">${esc(u.name)}</span> <span class="muted">${new Date(u.read_at).toLocaleString('pt-BR')}</span>`).join('<br>')
+        : 'Ninguém visualizou ainda.';
+    } catch (e) { list.innerHTML = 'Não consegui carregar.'; }
+  });
   div.querySelector('[data-viewonce]')?.addEventListener('click', async (e) => {
     try {
       await api('/api/messages/' + m.id + '/view-once', { method: 'POST' });

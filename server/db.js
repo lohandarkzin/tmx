@@ -146,6 +146,12 @@ CREATE TABLE IF NOT EXISTS last_reads(
   last_message_id INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(user_id, conv)
 );
+CREATE TABLE IF NOT EXISTS message_reads(
+  message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  read_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY(message_id, user_id)
+);
 CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages(channel_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_messages_dm ON messages(dm_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_messages_user ON messages(user_id);

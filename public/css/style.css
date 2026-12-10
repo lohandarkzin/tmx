@@ -23,6 +23,9 @@ input,select,textarea{background:var(--bg2);color:var(--text);border:1px solid v
 .quote b{color:var(--accent2)}
 .reply-btn{cursor:pointer;font-size:12px;margin-left:8px;opacity:.8}
 .reply-btn:hover{opacity:1}
+.seen-btn{cursor:pointer;font-size:12px;margin-left:8px;opacity:.8}
+.seen-btn:hover{opacity:1}
+.seen-list{font-size:13px;margin-top:6px;padding:8px 10px;background:rgba(124,58,237,.12);border-radius:8px;line-height:1.6}
 #reply-bar{background:var(--card);border-top:1px solid var(--border);padding:10px 14px;display:flex;align-items:center;gap:8px;font-size:14px}
 #reply-bar .rb-text{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #reply-bar button{flex:0 0 auto;background:var(--msg);color:var(--text);padding:4px 10px}
