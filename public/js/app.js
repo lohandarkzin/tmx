@@ -104,11 +104,10 @@ function addMessage(m, scroll = true) {
     ? `<span class="identity-badge" style="background:${esc(m.identityColor || '#7c3aed')}">${esc(m.name || m.username)}</span>`
     : (current?.type === 'dm' && me.role !== 'admin' ? (m.user_id === me.id ? 'Você' : 'Conversa privada') : `<span style="color:${esc(m.color || '#fff')};font-weight:700">${esc(m.name || m.username)}</span>`);
   const canEdit = m.user_id === me.id || me.role === 'admin';
-  div.innerHTML = `<div class="meta">${who} <span class="time">${new Date(m.created_at).toLocaleString('pt-BR')}</span>${m.edited_at ? editedTagHtml(m.id) : ''}<span class="reply-btn" data-reply="${m.id}">↩️ Responder</span><span class="react-btn" data-react="${m.id}" title="Reagir">😊</span>${m.isIdentity && m.content ? `<span class="speak-btn" data-speak="${m.id}" title="Ouvir o nome falando">🔊</span>` : ''}${canEdit ? `<span class="edit-btn" data-edit="${m.id}">✏️ Editar</span>` : ''}${me.role === 'admin' ? `<span class="del" data-del="${m.id}">🗑️ excluir</span><span class="seen-btn" data-seen="${m.id}" title="Ver quem visualizou">👁️</span>` : ''}</div>${replyQuoteHtml(m)}<div class="msg-content">${esc(m.content).replace(/@(\w+)/g, '<b>@$1</b>')}</div>${img}<div class="reactions"></div>`;
+  div.innerHTML = `<div class="meta">${who} <span class="time">${new Date(m.created_at).toLocaleString('pt-BR')}</span>${m.edited_at ? editedTagHtml(m.id) : ''}<span class="reply-btn" data-reply="${m.id}">↩️ Responder</span><span class="react-btn" data-react="${m.id}" title="Reagir">😊</span>${canEdit ? `<span class="edit-btn" data-edit="${m.id}">✏️ Editar</span>` : ''}${me.role === 'admin' ? `<span class="del" data-del="${m.id}">🗑️ excluir</span><span class="seen-btn" data-seen="${m.id}" title="Ver quem visualizou">👁️</span>` : ''}</div>${replyQuoteHtml(m)}<div class="msg-content">${esc(m.content).replace(/@(\w+)/g, '<b>@$1</b>')}</div>${img}<div class="reactions"></div>`;
   $('#messages').appendChild(div);
   renderReactions(div, m);
   bindEditsTag(div, m.id);
-  div.querySelector('[data-speak]')?.addEventListener('click', e => speakMessage(m.content, e.currentTarget));
   div.querySelector('[data-reply]')?.addEventListener('click', () => startReply(m));
   div.querySelector('.quote')?.addEventListener('click', () => { const orig = m.reply_to && document.querySelector(`.msg[data-id="${m.reply_to.id}"]`); if (orig) orig.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
   div.querySelector('[data-del]')?.addEventListener('click', async () => { if (confirm('Excluir esta mensagem?')) { try { await api('/api/messages/' + m.id, { method: 'DELETE' }); div.remove(); } catch (e) { alert(e.message); } } });
@@ -138,25 +137,6 @@ function addMessage(m, scroll = true) {
   div.querySelector('[data-react]')?.addEventListener('click', () => toggleReactPicker(div, m));
   div.querySelector('[data-edit]')?.addEventListener('click', () => startEdit(div, m));
   if (scroll) scrollBottom();
-}
-// Falar mensagem de nome cadastrado: o aparelho lê o texto em voz alta
-// (Web Speech API, voz pt-BR do aparelho). Não cria arquivo de áudio:
-// o texto continua na conversa e qualquer um pode tocar em 🔊 para ouvir
-// o nome falando. Tocar de novo para a fala.
-let speakingBtn = null;
-function speakMessage(text, btn) {
-  if (!('speechSynthesis' in window)) return alert('Este aparelho não consegue falar o texto.');
-  if (speakingBtn === btn) { speechSynthesis.cancel(); speakingBtn = null; btn.classList.remove('speaking'); return; }
-  speechSynthesis.cancel();
-  if (speakingBtn) speakingBtn.classList.remove('speaking');
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'pt-BR';
-  const voices = speechSynthesis.getVoices();
-  const v = voices.find(x => (x.lang || '').toLowerCase().startsWith('pt-br')) || voices.find(x => (x.lang || '').toLowerCase().startsWith('pt'));
-  if (v) u.voice = v;
-  speakingBtn = btn; btn.classList.add('speaking');
-  u.onend = u.onerror = () => { if (speakingBtn === btn) speakingBtn = null; btn.classList.remove('speaking'); };
-  speechSynthesis.speak(u);
 }
 // Histórico de edição (só admin): a tag "editada" é clicável e mostra o que
 // a mensagem era antes de cada edição, com quem editou e quando.

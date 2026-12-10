@@ -30,9 +30,6 @@ input,select,textarea{background:var(--bg2);color:var(--text);border:1px solid v
 .react-btn:hover{opacity:1}
 .edit-btn{cursor:pointer;font-size:12px;margin-left:8px;opacity:.8}
 .edit-btn:hover{opacity:1}
-.speak-btn{cursor:pointer;font-size:12px;margin-left:8px;opacity:.8}
-.speak-btn:hover{opacity:1}
-.speak-btn.speaking{opacity:1;outline:1px solid #7c3aed;border-radius:4px}
 .edited-tag{font-size:11px;font-style:italic;opacity:.6}
 .edited-tag.clickable{cursor:pointer;text-decoration:underline;opacity:.9}
 .edits-list{font-size:13px;margin-top:6px;padding:8px 10px;background:rgba(124,58,237,.12);border-radius:8px;line-height:1.6}
