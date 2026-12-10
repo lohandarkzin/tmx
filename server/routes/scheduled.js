@@ -29,7 +29,8 @@ router.post('/', (req, res) => {
   let identity;
   try { identity = resolveIdentityForSend(req.user, req.body.identityId); }
   catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
-  const info = db.prepare('INSERT INTO scheduled_messages(user_id,channel_id,dm_id,recipient_id,content,send_at,identity_id,identity_name,identity_color) VALUES(?,?,?,?,?,?,?,?,?)').run(req.user.id, channel_id, dm_id, recipient_id, content, sendDate.toISOString(), identity.identity_id, identity.identity_name, identity.identity_color);
+  const repeat = ['daily', 'weekly'].includes(req.body.repeat) ? req.body.repeat : 'none';
+  const info = db.prepare('INSERT INTO scheduled_messages(user_id,channel_id,dm_id,recipient_id,content,send_at,identity_id,identity_name,identity_color,repeat) VALUES(?,?,?,?,?,?,?,?,?,?)').run(req.user.id, channel_id, dm_id, recipient_id, content, sendDate.toISOString(), identity.identity_id, identity.identity_name, identity.identity_color, repeat);
   logAdmin(req.user.id, 'schedule_message', (identity.identity_name ? `[${identity.identity_name}] ` : '') + content.slice(0, 80));
   res.status(201).json({ scheduled: db.prepare('SELECT * FROM scheduled_messages WHERE id=?').get(info.lastInsertRowid) });
 });
@@ -45,7 +46,8 @@ router.put('/:id', (req, res) => {
     try { identity = resolveIdentityForSend(req.user, req.body.identityId); }
     catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
   }
-  db.prepare('UPDATE scheduled_messages SET content=?, send_at=?, identity_id=?, identity_name=?, identity_color=? WHERE id=?').run(content, send_at.toISOString(), identity.identity_id, identity.identity_name, identity.identity_color, s.id);
+  const repeat = req.body.repeat !== undefined ? (['daily', 'weekly'].includes(req.body.repeat) ? req.body.repeat : 'none') : s.repeat;
+  db.prepare('UPDATE scheduled_messages SET content=?, send_at=?, identity_id=?, identity_name=?, identity_color=?, repeat=? WHERE id=?').run(content, send_at.toISOString(), identity.identity_id, identity.identity_name, identity.identity_color, repeat, s.id);
   logAdmin(req.user.id, 'update_scheduled', `id ${s.id}`);
   res.json({ scheduled: db.prepare('SELECT * FROM scheduled_messages WHERE id=?').get(s.id) });
 });

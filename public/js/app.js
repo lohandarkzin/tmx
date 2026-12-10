@@ -70,6 +70,11 @@ async function openChat(type, id) {
 function scrollBottom() { const m = $('#messages'); m.scrollTop = m.scrollHeight; }
 function addMessage(m, scroll = true) {
   if (document.querySelector(`.msg[data-id="${m.id}"]`)) return;
+  // Som: toca quando chega mensagem de outra pessoa numa conversa que não
+  // estou vendo (a que estou vendo já aparece na tela). Não toca com o app
+  // em segundo plano — aí a notificação push já avisa.
+  const isCurrent = current && ((m.channel_id && current.type === 'channel' && current.id === m.channel_id) || (m.dm_id && current.type === 'dm' && current.id === m.dm_id));
+  if (!isCurrent && m.user_id !== me.id && !document.hidden) playNewMessageSound();
   if (current && ((m.channel_id && !(current.type === 'channel' && current.id === m.channel_id)) || (m.dm_id && !(current.type === 'dm' && current.id === m.dm_id)))) {
     if (m.channel_id) unread['c' + m.channel_id] = (unread['c' + m.channel_id] || 0) + 1;
     if (m.dm_id) unread['d' + m.dm_id] = (unread['d' + m.dm_id] || 0) + 1;
@@ -78,23 +83,30 @@ function addMessage(m, scroll = true) {
   if (!current) return;
   const div = document.createElement('div'); div.className = 'msg' + (m.user_id === me.id ? ' mine' : ''); div.dataset.id = m.id;
   const isVideo = m.media_type === 'video';
+  const isAudio = m.media_type === 'audio';
   const filename = m.image_path ? m.image_path.split('/').pop() : '';
-  const dlBtn = (m.image_path && me.role === 'admin') ? ` <a class="dl" href="/api/uploads/download/${esc(filename)}" download>⬇️ Baixar ${isVideo ? 'vídeo' : 'foto'}</a>` : '';
+  const dlBtn = (m.image_path && me.role === 'admin') ? ` <a class="dl" href="/api/uploads/download/${esc(filename)}" download>⬇️ Baixar ${isVideo ? 'vídeo' : isAudio ? 'áudio' : 'foto'}</a>` : '';
   let img = '';
   if (m.image_path) {
-    const mediaTag = isVideo
-      ? `<video src="${esc(m.image_path)}" controls preload="metadata"></video>`
-      : `<img src="${esc(m.image_path)}">`;
-    if (m.image_view_once && me.role !== 'admin' && m.user_id !== me.id && (m.viewed_by || []).includes(me.id)) img = `<p>🔒 Mídia de visualização única já vista</p>`;
-    else if (m.image_view_once && m.user_id !== me.id) img = `<div class="view-once-box" data-viewonce="${m.id}"><p>👁️ Visualização única — toque para ver</p></div>`;
-    else img = mediaTag;
-    img += dlBtn;
+    if (isAudio) {
+      img = `<audio src="${esc(m.image_path)}" controls preload="metadata"></audio>` + dlBtn;
+    } else {
+      const mediaTag = isVideo
+        ? `<video src="${esc(m.image_path)}" controls preload="metadata"></video>`
+        : `<img src="${esc(m.image_path)}">`;
+      if (m.image_view_once && me.role !== 'admin' && m.user_id !== me.id && (m.viewed_by || []).includes(me.id)) img = `<p>🔒 Mídia de visualização única já vista</p>`;
+      else if (m.image_view_once && m.user_id !== me.id) img = `<div class="view-once-box" data-viewonce="${m.id}"><p>👁️ Visualização única — toque para ver</p></div>`;
+      else img = mediaTag;
+      img += dlBtn;
+    }
   }
   const who = m.isIdentity
     ? `<span class="identity-badge" style="background:${esc(m.identityColor || '#7c3aed')}">${esc(m.name || m.username)}</span>`
     : (current?.type === 'dm' && me.role !== 'admin' ? (m.user_id === me.id ? 'Você' : 'Conversa privada') : `<span style="color:${esc(m.color || '#fff')};font-weight:700">${esc(m.name || m.username)}</span>`);
-  div.innerHTML = `<div class="meta">${who} <span class="time">${new Date(m.created_at).toLocaleString('pt-BR')}</span><span class="reply-btn" data-reply="${m.id}">↩️ Responder</span>${me.role === 'admin' ? `<span class="del" data-del="${m.id}">🗑️ excluir</span><span class="seen-btn" data-seen="${m.id}" title="Ver quem visualizou">👁️</span>` : ''}</div>${replyQuoteHtml(m)}<div>${esc(m.content).replace(/@(\w+)/g, '<b>@$1</b>')}</div>${img}`;
+  const canEdit = m.user_id === me.id || me.role === 'admin';
+  div.innerHTML = `<div class="meta">${who} <span class="time">${new Date(m.created_at).toLocaleString('pt-BR')}</span>${m.edited_at ? ' <span class="edited-tag">editada</span>' : ''}<span class="reply-btn" data-reply="${m.id}">↩️ Responder</span><span class="react-btn" data-react="${m.id}" title="Reagir">😊</span>${canEdit ? `<span class="edit-btn" data-edit="${m.id}">✏️ Editar</span>` : ''}${me.role === 'admin' ? `<span class="del" data-del="${m.id}">🗑️ excluir</span><span class="seen-btn" data-seen="${m.id}" title="Ver quem visualizou">👁️</span>` : ''}</div>${replyQuoteHtml(m)}<div class="msg-content">${esc(m.content).replace(/@(\w+)/g, '<b>@$1</b>')}</div>${img}<div class="reactions"></div>`;
   $('#messages').appendChild(div);
+  renderReactions(div, m);
   div.querySelector('[data-reply]')?.addEventListener('click', () => startReply(m));
   div.querySelector('.quote')?.addEventListener('click', () => { const orig = m.reply_to && document.querySelector(`.msg[data-id="${m.reply_to.id}"]`); if (orig) orig.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
   div.querySelector('[data-del]')?.addEventListener('click', async () => { if (confirm('Excluir esta mensagem?')) { try { await api('/api/messages/' + m.id, { method: 'DELETE' }); div.remove(); } catch (e) { alert(e.message); } } });
@@ -121,8 +133,144 @@ function addMessage(m, scroll = true) {
       if (box) box.outerHTML = isVideo ? `<video src="${esc(m.image_path)}" controls autoplay></video>` : `<img src="${esc(m.image_path)}">`;
     } catch (err) { alert(err.message); }
   });
+  div.querySelector('[data-react]')?.addEventListener('click', () => toggleReactPicker(div, m));
+  div.querySelector('[data-edit]')?.addEventListener('click', () => startEdit(div, m));
   if (scroll) scrollBottom();
 }
+// Reações: mostra os emojis com os nomes de quem reagiu. Tocar num chip
+// reage (ou tira) com aquele emoji; o botão 😊 abre o seletor de emojis.
+const REACT_EMOJIS = ['❤️', '👍', '😂', '😮', '😢', '🙏', '🔥', '👏'];
+function myReactKey() {
+  if (me?.role === 'admin') { const sel = $('#send-as')?.value; if (sel) return 'i' + sel; }
+  return 'u' + (me?.id || 0);
+}
+function renderReactions(div, m) {
+  const box = div.querySelector('.reactions');
+  if (!box) return;
+  const list = m.reactions || [];
+  if (!list.length) { box.innerHTML = ''; return; }
+  const mine = myReactKey();
+  box.innerHTML = list.map(g => {
+    const names = g.reactors.map(r => r.name);
+    const shown = names.length > 5 ? names.slice(0, 5).join(', ') + ` +${names.length - 5}` : names.join(', ');
+    const isMine = g.reactors.some(r => r.key === mine);
+    return `<span class="react-chip${isMine ? ' mine' : ''}" data-emoji="${esc(g.emoji)}" title="${esc(shown)}">${esc(g.emoji)} <span class="react-names">${esc(shown)}</span></span>`;
+  }).join('');
+  box.querySelectorAll('.react-chip').forEach(ch => ch.onclick = () => sendReaction(m.id, ch.dataset.emoji));
+}
+async function sendReaction(messageId, emoji) {
+  try {
+    const body = { emoji };
+    if (me?.role === 'admin') { const sel = $('#send-as')?.value; if (sel) body.identityId = +sel; }
+    const r = await api('/api/messages/' + messageId + '/reactions', { method: 'POST', body: JSON.stringify(body) });
+    const div = document.querySelector(`.msg[data-id="${messageId}"]`);
+    if (div) renderReactions(div, { reactions: r.reactions });
+  } catch (e) { alert(e.message); }
+}
+function toggleReactPicker(div, m) {
+  let picker = div.querySelector('.react-picker');
+  if (picker) { picker.remove(); return; }
+  picker = document.createElement('div');
+  picker.className = 'react-picker';
+  const asName = (me?.role === 'admin' && $('#send-as')?.value) ? (identities.find(i => i.id === +$('#send-as').value)?.name || '') : '';
+  picker.innerHTML = (asName ? `<div class="muted">Reagindo como: <b>${esc(asName)}</b></div>` : '') + REACT_EMOJIS.map(e => `<span class="react-opt" data-emoji="${e}">${e}</span>`).join('');
+  div.appendChild(picker);
+  picker.querySelectorAll('.react-opt').forEach(el => el.onclick = () => { sendReaction(m.id, el.dataset.emoji); picker.remove(); });
+}
+// Editar mensagem: troca o texto por um campo editável na própria mensagem.
+function startEdit(div, m) {
+  if (div.querySelector('.edit-box')) return;
+  const contentDiv = div.querySelector('.msg-content');
+  if (!contentDiv) return;
+  const ta = document.createElement('textarea');
+  ta.className = 'edit-box';
+  ta.value = m.content || '';
+  const row = document.createElement('div');
+  row.className = 'edit-actions';
+  const saveBtn = document.createElement('button');
+  saveBtn.textContent = 'Salvar';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.textContent = 'Cancelar';
+  row.appendChild(saveBtn);
+  row.appendChild(cancelBtn);
+  contentDiv.replaceWith(ta);
+  ta.after(row);
+  ta.focus();
+  cancelBtn.onclick = () => { row.remove(); ta.replaceWith(contentDiv); };
+  saveBtn.onclick = async () => {
+    const text = ta.value;
+    if (!text.trim()) return alert('Mensagem vazia');
+    try {
+      const r = await api('/api/messages/' + m.id, { method: 'PUT', body: JSON.stringify({ content: text }) });
+      m.content = r.message.content;
+      m.edited_at = r.message.edited_at;
+      contentDiv.innerHTML = esc(m.content).replace(/@(\w+)/g, '<b>@$1</b>');
+      row.remove();
+      ta.replaceWith(contentDiv);
+      if (!div.querySelector('.edited-tag')) {
+        const timeEl = div.querySelector('.time');
+        if (timeEl) timeEl.insertAdjacentHTML('afterend', ' <span class="edited-tag">editada</span>');
+      }
+    } catch (e) { alert(e.message); }
+  };
+}
+// Som de mensagem nova: dois tons curtos gerados no aparelho (sem arquivo).
+let audioCtx = null;
+function soundEnabled() { try { return localStorage.getItem('tmx-sound') !== '0'; } catch { return true; } }
+function playNewMessageSound() {
+  try {
+    if (!soundEnabled()) return;
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const t = audioCtx.currentTime;
+    [[880, 0], [1318.5, 0.09]].forEach(([freq, delay]) => {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = 'sine'; o.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, t + delay);
+      g.gain.exponentialRampToValueAtTime(0.15, t + delay + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + delay + 0.12);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(t + delay); o.stop(t + delay + 0.14);
+    });
+  } catch {}
+}
+// Mensagem de voz: grava com o microfone e envia como áudio.
+let mediaRecorder = null, audioChunks = [], pendingAudio = null, recStart = 0, recTimer = null;
+function fmtRecTime(ms) { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+async function toggleRecording() {
+  if (mediaRecorder && mediaRecorder.state === 'recording') { stopRecording(); return; }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : (MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : '');
+    mediaRecorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    audioChunks = [];
+    mediaRecorder.ondataavailable = e => { if (e.data.size) audioChunks.push(e.data); };
+    mediaRecorder.onstop = () => {
+      stream.getTracks().forEach(t => t.stop());
+      clearInterval(recTimer);
+      const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || 'audio/webm' });
+      pendingAudio = blob;
+      const bar = $('#audio-bar');
+      const url = URL.createObjectURL(blob);
+      bar.innerHTML = `<audio src="${url}" controls></audio><button type="button" id="audio-send">Enviar áudio</button><button type="button" id="audio-cancel">Cancelar</button>`;
+      bar.classList.remove('hidden');
+      $('#audio-send').onclick = () => { $('#composer').requestSubmit(); };
+      $('#audio-cancel').onclick = () => { pendingAudio = null; bar.classList.add('hidden'); bar.innerHTML = ''; if (url.startsWith('blob:')) URL.revokeObjectURL(url); };
+      $('#mic-btn').textContent = '🎤';
+      $('#mic-btn').classList.remove('recording');
+    };
+    mediaRecorder.start();
+    recStart = Date.now();
+    $('#mic-btn').textContent = '⏹️';
+    $('#mic-btn').classList.add('recording');
+    const bar = $('#audio-bar');
+    bar.innerHTML = `<span class="rec-dot">🔴</span> Gravando <b id="rec-time">0:00</b> — toque em ⏹️ para parar`;
+    bar.classList.remove('hidden');
+    recTimer = setInterval(() => { const el = $('#rec-time'); if (el) el.textContent = fmtRecTime(Date.now() - recStart); }, 500);
+  } catch (e) { alert('Não consegui acessar o microfone. Permita o acesso nas configurações do navegador.'); }
+}
+function stopRecording() { if (mediaRecorder && mediaRecorder.state === 'recording') mediaRecorder.stop(); }
 function connectSocket() {
   socket = io();
   // Ao (re)conectar, entra de novo na conversa aberta — sem isso, depois de
@@ -130,6 +278,23 @@ function connectSocket() {
   socket.on('connect', () => { if (current) socket.emit('join', current.type === 'channel' ? { channel_id: current.id } : { dm_id: current.id }); if (document.hidden) socket.emit('away'); });
   socket.on('message', m => addMessage(m));
   socket.on('message_deleted', d => document.querySelector(`.msg[data-id="${d.id}"]`)?.remove());
+  // Reação de outra pessoa: atualiza os emojis da mensagem na tela.
+  socket.on('reaction', d => {
+    const div = document.querySelector(`.msg[data-id="${d.message_id}"]`);
+    if (div) renderReactions(div, { reactions: d.reactions });
+  });
+  // Mensagem editada: atualiza o texto e marca "editada" (se não estou
+  // editando ela agora — aí não mexe no campo aberto).
+  socket.on('message_updated', m => {
+    const div = document.querySelector(`.msg[data-id="${m.id}"]`);
+    if (!div || div.querySelector('.edit-box')) return;
+    const contentDiv = div.querySelector('.msg-content');
+    if (contentDiv) contentDiv.innerHTML = esc(m.content).replace(/@(\w+)/g, '<b>@$1</b>');
+    if (m.edited_at && !div.querySelector('.edited-tag')) {
+      const timeEl = div.querySelector('.time');
+      if (timeEl) timeEl.insertAdjacentHTML('afterend', ' <span class="edited-tag">editada</span>');
+    }
+  });
   socket.on('presence', () => loadAll().catch(() => {}));
   setInterval(() => socket.emit('heartbeat'), 30000);
   // Segurança: busca rápida a cada 5s pelas mensagens novas da conversa aberta,
@@ -332,7 +497,8 @@ $('#change-pass-btn').onclick = async () => { try { await api('/api/auth/change-
 $('#logout-btn').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }); location.reload(); };
 $('#theme-btn').onclick = async () => { const t = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'; applyTheme(t); try { await api('/api/users/me', { method: 'PUT', body: JSON.stringify({ theme: t }) }); } catch {} };
 $('#menu-btn').onclick = () => $('#sidebar').classList.toggle('open');
-$('#profile-btn').onclick = () => { $('#pf-name').value = me.name; $('#pf-notif').checked = me.notification_push !== false; $('#pf-notif-msg').textContent = ''; $('#profile-modal').classList.remove('hidden'); };
+$('#profile-btn').onclick = () => { $('#pf-name').value = me.name; $('#pf-notif').checked = me.notification_push !== false; $('#pf-sound').checked = soundEnabled(); $('#pf-notif-msg').textContent = ''; $('#profile-modal').classList.remove('hidden'); };
+$('#pf-sound').onchange = () => { try { localStorage.setItem('tmx-sound', $('#pf-sound').checked ? '1' : '0'); } catch {} };
 $('#pf-notif').onchange = async () => {
   const on = $('#pf-notif').checked;
   try {
@@ -358,6 +524,7 @@ $('#pf-save').onclick = async () => {
 };
 $('#pf-avatar-file').onchange = async e => { const f = e.target.files[0]; if (!f) return; const fd = new FormData(); fd.append('image', f); const r = await fetch('/api/uploads/avatar', { method: 'POST', body: fd }); const d = await r.json(); if (d.path) { $('#pf-avatar').value = d.path; } else alert(d.error || 'Falha no upload'); };
 $('#img-btn').onclick = () => $('#img-input').click();
+$('#mic-btn').onclick = () => toggleRecording();
 function revokePreviewVideo() { const v = $('#preview-video'); if (v.src && v.src.startsWith('blob:')) URL.revokeObjectURL(v.src); }
 $('#img-input').onchange = e => {
   const f = e.target.files[0]; if (!f) return; pendingImage = f;
@@ -458,6 +625,13 @@ $('#reply-bar').addEventListener('click', e => { if (e.target.closest('#reply-ca
 $('#composer').onsubmit = async e => {
   e.preventDefault(); if (!current) return alert('Escolha um canal ou conversa');
   const attachments = [];
+  if (pendingAudio) {
+    const fd = new FormData(); fd.append('audio', pendingAudio);
+    const r = await fetch('/api/uploads/audio', { method: 'POST', body: fd });
+    const d = await r.json(); if (!r.ok) return alert(d.error);
+    attachments.push({ path: d.path, media_type: 'audio' });
+    pendingAudio = null; const bar = $('#audio-bar'); bar.classList.add('hidden'); bar.innerHTML = '';
+  }
   if (pendingImage) { const fd = new FormData(); fd.append('media', pendingImage); const r = await fetch('/api/uploads/image', { method: 'POST', body: fd }); const d = await r.json(); if (!r.ok) return alert(d.error); attachments.push({ path: d.path, media_type: d.media_type || null }); pendingImage = null; $('#preview').classList.add('hidden'); revokePreviewVideo(); $('#preview-video').classList.add('hidden'); }
   for (const item of pendingGoogleItems) attachments.push({ path: item.path, media_type: item.media_type });
   pendingGoogleItems = [];

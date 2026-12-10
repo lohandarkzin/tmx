@@ -93,6 +93,40 @@ function publicMessage(m, viewer) {
   }
   return maskDmMessage(out, viewer);
 }
+// Reações: busca as reações de várias mensagens de uma vez (uma só consulta)
+// e devolve um mapa id -> [{ emoji, count, reactors: [{ key, user_id, identity_id, name, color }] }].
+function reactionsForMessages(messageIds) {
+  const out = {};
+  if (!messageIds || !messageIds.length) return out;
+  const { db } = require('./db');
+  const placeholders = messageIds.map(() => '?').join(',');
+  const rows = db.prepare(`SELECT message_id, reactor_key, user_id, identity_id, emoji, name, color FROM message_reactions WHERE message_id IN (${placeholders}) ORDER BY created_at`).all(...messageIds);
+  for (const r of rows) {
+    const groups = out[r.message_id] || (out[r.message_id] = {});
+    const g = groups[r.emoji] || (groups[r.emoji] = { emoji: r.emoji, count: 0, reactors: [] });
+    g.count++;
+    g.reactors.push({ key: r.reactor_key, user_id: r.user_id, identity_id: r.identity_id, name: r.name, color: r.color });
+  }
+  for (const mid of Object.keys(out)) out[mid] = Object.values(out[mid]);
+  return out;
+}
+function reactionsForMessage(messageId) {
+  return (reactionsForMessages([messageId])[messageId]) || [];
+}
+// Em DM, o nome de quem reagiu também é mascarado para o usuário comum
+// (nomes cadastrados não são mascarados, porque são personas do admin).
+function maskReactions(reactions, msg, viewer) {
+  if (!reactions || !reactions.length) return reactions;
+  if (!msg || !msg.dm_id || !viewer || viewer.role === 'admin') return reactions;
+  return reactions.map(g => ({
+    ...g,
+    reactors: g.reactors.map(r => {
+      if (r.identity_id) return r;
+      const mine = r.user_id === viewer.id;
+      return { ...r, name: mine ? 'Você' : 'Conversa privada' };
+    }),
+  }));
+}
 // Em conversa privada, só o admin vê o nome real: para o usuário comum,
 // a outra pessoa aparece como "Conversa privada" e as próprias mensagens
 // como "Você". Mensagens de canal e identidades não são afetadas.
@@ -110,4 +144,4 @@ function maskDmMessage(m, viewer) {
 }
 function randomToken() { return crypto.randomBytes(32).toString('hex'); }
 function sha256(s) { return crypto.createHash('sha256').update(s).digest('hex'); }
-module.exports = { escapeHtml, sanitizeText, isValidUsername, isValidEmail, isValidPassword, isValidColor, USER_COLORS, userColorFor, leastUsedColor, toISO, publicUser, publicMessage, maskDmMessage, randomToken, sha256 };
+module.exports = { escapeHtml, sanitizeText, isValidUsername, isValidEmail, isValidPassword, isValidColor, USER_COLORS, userColorFor, leastUsedColor, toISO, publicUser, publicMessage, maskDmMessage, reactionsForMessages, reactionsForMessage, maskReactions, randomToken, sha256 };

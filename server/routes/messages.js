@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { db, logAdmin, UPLOAD_DIR, markRead } = require('../db');
 const { requireAuth, requireAdmin } = require('../auth');
-const { sanitizeText, publicMessage, userColorFor, toISO } = require('../utils');
+const { sanitizeText, publicMessage, userColorFor, toISO, reactionsForMessages, reactionsForMessage, maskReactions } = require('../utils');
 const { resolveIdentityForSend } = require('../identity');
 const { canAccess } = require('./channels');
 const router = express.Router();
@@ -31,7 +31,9 @@ router.get('/', requireAuth, (req, res) => {
   // (para o admin ver quem viu cada mensagem). Não marca as próprias.
   const markSeen = db.prepare('INSERT OR IGNORE INTO message_reads(message_id, user_id) VALUES(?, ?)');
   for (const row of rows) if (row.user_id !== req.user.id) markSeen.run(row.id, req.user.id);
-  res.json({ messages: rows.reverse().map(m => publicMessage(m, req.user)) });
+  // Reações de todas as mensagens da página, numa só consulta.
+  const reactionMap = reactionsForMessages(rows.map(r => r.id));
+  res.json({ messages: rows.reverse().map(m => { const pm = publicMessage(m, req.user); pm.reactions = maskReactions(reactionMap[m.id] || [], m, req.user); return pm; }) });
 });
 
 // GET /api/messages/:id/reads — só admin: quem visualizou a mensagem.
@@ -46,8 +48,9 @@ router.get('/:id/reads', requireAuth, requireAdmin, (req, res) => {
 router.post('/', requireAuth, (req, res) => {
   const content = sanitizeText(req.body.content || '', 5000);
   const image_path = req.body.image_path ? sanitizeText(req.body.image_path, 300) : null;
-  const image_view_once = req.body.image_view_once ? 1 : 0;
-  const media_type = req.body.media_type === 'video' ? 'video' : (req.body.media_type === 'image' ? 'image' : (image_path && /\.(mp4|webm|mov)$/i.test(image_path) ? 'video' : (image_path ? 'image' : null)));
+  // Áudio (mensagem de voz) não é visualização única.
+  const media_type = ['video', 'image', 'audio'].includes(req.body.media_type) ? req.body.media_type : (image_path && /\.(mp4|webm|mov)$/i.test(image_path) ? 'video' : (image_path && /\.(mp3|ogg|m4a|wav|aac)$/i.test(image_path) ? 'audio' : (image_path ? 'image' : null)));
+  const image_view_once = media_type === 'audio' ? 0 : (req.body.image_view_once ? 1 : 0);
   if (!content && !image_path) return res.status(400).json({ error: 'Mensagem vazia' });
   // Enviar como um nome cadastrado: só administrador.
   let identity;
@@ -86,6 +89,55 @@ router.post('/', requireAuth, (req, res) => {
   // notificação push (não bloqueia a resposta; falha com elegância)
   try { require('../push').notifyNewMessage(pub).catch(() => {}); } catch {}
   res.status(201).json({ message: pub });
+});
+
+// POST /api/messages/:id/reactions — reagir (ou tirar a reação, se já reagiu).
+// O admin pode reagir como um nome cadastrado (identityId); o usuário comum
+// só reage como ele mesmo. Tocar no mesmo emoji 2x tira a reação.
+router.post('/:id/reactions', requireAuth, (req, res) => {
+  const m = db.prepare('SELECT * FROM messages WHERE id=? AND deleted_at IS NULL').get(req.params.id);
+  if (!m) return res.status(404).json({ error: 'Mensagem não encontrada' });
+  if (m.channel_id) { const ch = db.prepare('SELECT * FROM channels WHERE id=?').get(m.channel_id); if (!canAccess(req.user, ch)) return res.status(403).json({ error: 'Sem acesso' }); }
+  if (m.dm_id) { const dm = db.prepare('SELECT * FROM dms WHERE id=?').get(m.dm_id); if (dm.user1_id !== req.user.id && dm.user2_id !== req.user.id && req.user.role !== 'admin') return res.status(403).json({ error: 'Sem acesso' }); }
+  const emoji = String(req.body.emoji || '').trim();
+  if (!emoji || emoji.length > 16) return res.status(400).json({ error: 'Emoji inválido' });
+  let identity = null;
+  if (req.body.identityId) {
+    if (req.user.role !== 'admin') return res.status(403).json({ error: 'Só o administrador reage com nomes cadastrados' });
+    identity = db.prepare('SELECT * FROM identities WHERE id=?').get(req.body.identityId);
+    if (!identity) return res.status(404).json({ error: 'Nome não encontrado' });
+  }
+  const reactorKey = identity ? 'i' + identity.id : 'u' + req.user.id;
+  const name = identity ? identity.name : req.user.name;
+  const color = identity ? identity.color : userColorFor(req.user);
+  const existing = db.prepare('SELECT * FROM message_reactions WHERE message_id=? AND reactor_key=? AND emoji=?').get(m.id, reactorKey, emoji);
+  let added;
+  if (existing) {
+    db.prepare('DELETE FROM message_reactions WHERE message_id=? AND reactor_key=? AND emoji=?').run(m.id, reactorKey, emoji);
+    added = false;
+  } else {
+    db.prepare('INSERT INTO message_reactions(message_id, reactor_key, user_id, identity_id, emoji, name, color) VALUES(?,?,?,?,?,?,?)').run(m.id, reactorKey, identity ? null : req.user.id, identity ? identity.id : null, emoji, name, color);
+    added = true;
+  }
+  const reactions = reactionsForMessage(m.id);
+  if (global.__tmxEmitReaction) global.__tmxEmitReaction(m, reactions);
+  res.json({ added, reactions: maskReactions(reactions, m, req.user) });
+});
+
+// PUT /api/messages/:id — editar o texto. O autor edita a própria mensagem;
+// o admin edita qualquer uma. Marca "editada" e avisa quem está vendo.
+router.put('/:id', requireAuth, (req, res) => {
+  const m = db.prepare('SELECT * FROM messages WHERE id=? AND deleted_at IS NULL').get(req.params.id);
+  if (!m) return res.status(404).json({ error: 'Mensagem não encontrada' });
+  if (req.user.role !== 'admin' && m.user_id !== req.user.id) return res.status(403).json({ error: 'Só é possível editar as próprias mensagens' });
+  const content = sanitizeText(req.body.content || '', 5000);
+  if (!content.trim()) return res.status(400).json({ error: 'Mensagem vazia' });
+  db.prepare("UPDATE messages SET content=?, edited_at=datetime('now') WHERE id=?").run(content, m.id);
+  if (req.user.role === 'admin' && m.user_id !== req.user.id) logAdmin(req.user.id, 'edit_message', `msg ${m.id} de usuário ${m.user_id}`);
+  const updated = db.prepare(`${MSG_SQL} AND m.id=?`).get(m.id);
+  const pub = publicMessage(updated, req.user);
+  if (global.__tmxEmitUpdate) global.__tmxEmitUpdate(publicMessage(updated));
+  res.json({ message: pub });
 });
 
 // POST /api/messages/:id/view-once — marcar visualização única

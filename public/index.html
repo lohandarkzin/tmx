@@ -52,12 +52,13 @@
     <div id="preview" class="hidden"><img id="preview-img"><video id="preview-video" controls class="hidden"></video><label><input type="checkbox" id="view-once-check"> Visualização única</label><button id="preview-cancel">Cancelar</button></div>
     <div id="mention-list" class="hidden"></div>
     <div id="reply-bar" class="hidden"></div>
-    <form id="composer"><select id="send-as" class="hidden" title="Enviar como"><option value="">Enviar como eu</option></select><input id="msg-input" placeholder="Digite uma mensagem…" autocomplete="off"><input type="file" id="img-input" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" hidden><button type="button" id="img-btn">📷</button><button type="submit">Enviar</button></form>
+    <div id="audio-bar" class="hidden"></div>
+    <form id="composer"><select id="send-as" class="hidden" title="Enviar como"><option value="">Enviar como eu</option></select><input id="msg-input" placeholder="Digite uma mensagem…" autocomplete="off"><input type="file" id="img-input" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime" hidden><button type="button" id="mic-btn" title="Mensagem de voz">🎤</button><button type="button" id="img-btn">📷</button><button type="submit">Enviar</button></form>
   </main>
   <aside id="users-panel"><h3>Usuários</h3><div id="user-list"></div></aside>
 </div>
 
-<div id="profile-modal" class="modal hidden"><div class="modal-card"><h2>Meu perfil</h2><input id="pf-name" placeholder="Nome"><input id="pf-avatar" placeholder="URL da foto (ou envie abaixo)"><input type="file" id="pf-avatar-file" accept="image/*"><label><input type="checkbox" id="pf-notif" checked style="width:auto"> Receber notificações de novas mensagens</label><p id="pf-notif-msg" class="muted"></p><input id="pf-current" type="password" placeholder="Senha atual"><input id="pf-new" type="password" placeholder="Nova senha"><button id="pf-save">Salvar</button><button id="pf-close">Fechar</button><p id="pf-msg"></p></div></div>
+<div id="profile-modal" class="modal hidden"><div class="modal-card"><h2>Meu perfil</h2><input id="pf-name" placeholder="Nome"><input id="pf-avatar" placeholder="URL da foto (ou envie abaixo)"><input type="file" id="pf-avatar-file" accept="image/*"><label><input type="checkbox" id="pf-notif" checked style="width:auto"> Receber notificações de novas mensagens</label><label><input type="checkbox" id="pf-sound" checked style="width:auto"> Som de mensagem nova</label><p id="pf-notif-msg" class="muted"></p><input id="pf-current" type="password" placeholder="Senha atual"><input id="pf-new" type="password" placeholder="Nova senha"><button id="pf-save">Salvar</button><button id="pf-close">Fechar</button><p id="pf-msg"></p></div></div>
 
 <div id="admin-panel" class="modal hidden"><div class="modal-card wide"><h2>Painel Administrativo</h2><button id="admin-close">Fechar</button><div id="admin-content">Carregando…</div></div></div>
 <script src="/js/app.js"></script>

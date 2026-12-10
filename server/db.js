@@ -152,6 +152,20 @@ CREATE TABLE IF NOT EXISTS message_reads(
   read_at TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY(message_id, user_id)
 );
+-- Reações: quem reagiu (usuário ou nome cadastrado) e com qual emoji.
+-- reactor_key é 'u<id>' para usuário e 'i<id>' para nome cadastrado:
+-- é ele que impede a mesma pessoa de reagir 2x com o mesmo emoji.
+CREATE TABLE IF NOT EXISTS message_reactions(
+  message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  reactor_key TEXT NOT NULL,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+  identity_id INTEGER REFERENCES identities(id) ON DELETE CASCADE,
+  emoji TEXT NOT NULL,
+  name TEXT NOT NULL,
+  color TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY(message_id, reactor_key, emoji)
+);
 CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages(channel_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_messages_dm ON messages(dm_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_messages_user ON messages(user_id);
@@ -174,6 +188,7 @@ addColumn('messages', 'reply_to', 'INTEGER REFERENCES messages(id) ON DELETE SET
 addColumn('scheduled_messages', 'identity_id', 'INTEGER REFERENCES identities(id) ON DELETE SET NULL');
 addColumn('scheduled_messages', 'identity_name', 'TEXT');
 addColumn('scheduled_messages', 'identity_color', 'TEXT');
+addColumn('scheduled_messages', 'repeat', "TEXT NOT NULL DEFAULT 'none'");
 addColumn('users', 'notification_push', 'INTEGER NOT NULL DEFAULT 1');
 addColumn('users', 'color', 'TEXT');
 // Usuários antigos sem cor ganham uma cor da paleta pelo id.

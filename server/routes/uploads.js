@@ -8,11 +8,14 @@ const router = express.Router();
 const ALLOWED_IMAGE = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' };
 const ALLOWED_VIDEO = { 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov' };
 const ALLOWED_MEDIA = { ...ALLOWED_IMAGE, ...ALLOWED_VIDEO };
+const ALLOWED_AUDIO = { 'audio/webm': '.webm', 'audio/mp4': '.mp4', 'audio/mpeg': '.mp3', 'audio/ogg': '.ogg', 'audio/x-m4a': '.m4a', 'audio/wav': '.wav', 'audio/aac': '.aac' };
 const IMAGE_MAX = 5 * 1024 * 1024;
 const VIDEO_MAX = 120 * 1024 * 1024;
+const AUDIO_MAX = 10 * 1024 * 1024;
+const ALL_EXT = { ...ALLOWED_MEDIA, ...ALLOWED_AUDIO };
 const storage = multer.diskStorage({
   destination: UPLOAD_DIR,
-  filename: (req, file, cb) => cb(null, Date.now() + '-' + Math.round(Math.random() * 1e9) + (ALLOWED_MEDIA[file.mimetype] || '.bin'))
+  filename: (req, file, cb) => cb(null, Date.now() + '-' + Math.round(Math.random() * 1e9) + (ALL_EXT[file.mimetype] || '.bin'))
 });
 const mediaUpload = multer({
   storage,
@@ -23,6 +26,11 @@ const imageUpload = multer({
   storage,
   limits: { fileSize: IMAGE_MAX },
   fileFilter: (req, file, cb) => ALLOWED_IMAGE[file.mimetype] ? cb(null, true) : cb(new Error('Tipo de arquivo não permitido. Use JPG, PNG, WEBP ou GIF.'))
+});
+const audioUpload = multer({
+  storage,
+  limits: { fileSize: AUDIO_MAX },
+  fileFilter: (req, file, cb) => ALLOWED_AUDIO[file.mimetype] ? cb(null, true) : cb(new Error('Tipo de áudio não permitido. Use WEBM, MP4, MP3, OGG, M4A, WAV ou AAC.'))
 });
 function mediaTypeOf(file) {
   return file.mimetype.startsWith('video/') ? 'video' : 'image';
@@ -57,6 +65,18 @@ router.post('/avatar', requireAuth, (req, res) => {
     if (!req.file) return res.status(400).json({ error: 'Nenhuma imagem enviada' });
     db.prepare('UPDATE users SET avatar=? WHERE id=?').run('/uploads/' + req.file.filename, req.user.id);
     res.json({ path: '/uploads/' + req.file.filename });
+  });
+});
+
+// POST /api/uploads/audio — mensagem de voz (até 10 MB).
+router.post('/audio', requireAuth, (req, res) => {
+  audioUpload.single('audio')(req, res, err => {
+    if (err) {
+      if (err.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error: 'Áudio maior que 10 MB' });
+      return res.status(400).json({ error: err.message || 'Falha no upload' });
+    }
+    if (!req.file) return res.status(400).json({ error: 'Nenhum áudio enviado' });
+    res.json({ path: '/uploads/' + req.file.filename, media_type: 'audio' });
   });
 });
 

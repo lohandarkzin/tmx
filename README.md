@@ -95,6 +95,22 @@ painel admin).
   em `/app/data` e defina `UPLOADS_DIR=/app/data/uploads`.
 - **Busca:** campo no topo da barra lateral — usuários, mensagens e canais,
   respeitando o acesso de cada usuário.
+- **Reações:** cada mensagem tem um botão 😊 para reagir com ❤️ 👍 😂 😮 😢 🙏 🔥 👏.
+  A reação mostra o nome de quem reagiu; tocar no mesmo emoji 2x tira a reação.
+  O administrador pode reagir como um nome cadastrado (o nome escolhido no
+  seletor "Enviar como" vale para a reação), e pode reagir com vários nomes.
+  Em DM, o nome de quem reagiu é mascarado para o usuário comum.
+- **Mensagem de voz:** botão 🎤 no compositor grava áudio com o microfone
+  (até 10 MB, WEBM/MP4/MP3/OGG/M4A/WAV/AAC) e envia com player na mensagem.
+- **Editar mensagem:** o autor edita a própria mensagem e o admin edita qualquer
+  uma (botão ✏️ na mensagem); a mensagem editada mostra "editada" e a mudança
+  chega ao vivo para quem está vendo a conversa.
+- **Som de mensagem nova:** quando chega mensagem de outra pessoa numa conversa
+  que você não está vendo, toca um som curto no aparelho. Liga/desliga em
+  "Meu perfil" → "Som de mensagem nova".
+- **Agendada recorrente:** ao agendar, o admin pode escolher "Repetir todo dia"
+  ou "Repetir toda semana" — depois de enviar, a próxima ocorrência é agendada
+  sozinha no mesmo horário. Cancelar a próxima pendente para a repetição.
 - **Tema:** botão "🌙/☀️ Tema" — a preferência é salva por usuário.
 
 ## Variáveis de ambiente

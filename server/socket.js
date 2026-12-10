@@ -1,7 +1,7 @@
 const { Server } = require('socket.io');
 const { db } = require('./db');
 const { socketAuth } = require('./auth');
-const { publicMessage, maskDmMessage } = require('./utils');
+const { publicMessage, maskDmMessage, maskReactions } = require('./utils');
 let io;
 const online = new Set();
 global.__tmxOnline = online;
@@ -77,6 +77,32 @@ function initSocket(server) {
     io.emit('unread', { channel_id: msg.channel_id, dm_id: msg.dm_id, message: unreadMsg });
   };
   global.__tmxEmitDelete = (data) => { if (io) { if (data.channel_id) io.to('channel:' + data.channel_id).emit('message_deleted', data); if (data.dm_id) io.to('dm:' + data.dm_id).emit('message_deleted', data); } };
+  // Reação: avisa quem está vendo a conversa, com o nome de quem reagiu
+  // mascarado por destinatário em DM (igual às mensagens).
+  global.__tmxEmitReaction = (msg, reactions) => {
+    if (!io) return;
+    const room = msg.channel_id ? 'channel:' + msg.channel_id : msg.dm_id ? 'dm:' + msg.dm_id : null;
+    if (!room) return;
+    const sockets = io.sockets.adapter.rooms.get(room);
+    if (!sockets) return;
+    for (const sid of sockets) {
+      const s = io.sockets.sockets.get(sid);
+      if (s) s.emit('reaction', { message_id: msg.id, reactions: maskReactions(reactions, msg, s.user) });
+    }
+  };
+  // Mensagem editada: avisa quem está vendo a conversa, com a máscara de DM
+  // por destinatário (igual ao envio de mensagem nova).
+  global.__tmxEmitUpdate = (msg) => {
+    if (!io) return;
+    const room = msg.channel_id ? 'channel:' + msg.channel_id : msg.dm_id ? 'dm:' + msg.dm_id : null;
+    if (!room) return;
+    const sockets = io.sockets.adapter.rooms.get(room);
+    if (!sockets) return;
+    for (const sid of sockets) {
+      const s = io.sockets.sockets.get(sid);
+      if (s) s.emit('message_updated', forSocket(msg, s));
+    }
+  };
   return io;
 }
 function getIo() { return io; }
