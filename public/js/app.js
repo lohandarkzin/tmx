@@ -104,9 +104,10 @@ function addMessage(m, scroll = true) {
     ? `<span class="identity-badge" style="background:${esc(m.identityColor || '#7c3aed')}">${esc(m.name || m.username)}</span>`
     : (current?.type === 'dm' && me.role !== 'admin' ? (m.user_id === me.id ? 'Você' : 'Conversa privada') : `<span style="color:${esc(m.color || '#fff')};font-weight:700">${esc(m.name || m.username)}</span>`);
   const canEdit = m.user_id === me.id || me.role === 'admin';
-  div.innerHTML = `<div class="meta">${who} <span class="time">${new Date(m.created_at).toLocaleString('pt-BR')}</span>${m.edited_at ? ' <span class="edited-tag">editada</span>' : ''}<span class="reply-btn" data-reply="${m.id}">↩️ Responder</span><span class="react-btn" data-react="${m.id}" title="Reagir">😊</span>${canEdit ? `<span class="edit-btn" data-edit="${m.id}">✏️ Editar</span>` : ''}${me.role === 'admin' ? `<span class="del" data-del="${m.id}">🗑️ excluir</span><span class="seen-btn" data-seen="${m.id}" title="Ver quem visualizou">👁️</span>` : ''}</div>${replyQuoteHtml(m)}<div class="msg-content">${esc(m.content).replace(/@(\w+)/g, '<b>@$1</b>')}</div>${img}<div class="reactions"></div>`;
+  div.innerHTML = `<div class="meta">${who} <span class="time">${new Date(m.created_at).toLocaleString('pt-BR')}</span>${m.edited_at ? editedTagHtml(m.id) : ''}<span class="reply-btn" data-reply="${m.id}">↩️ Responder</span><span class="react-btn" data-react="${m.id}" title="Reagir">😊</span>${canEdit ? `<span class="edit-btn" data-edit="${m.id}">✏️ Editar</span>` : ''}${me.role === 'admin' ? `<span class="del" data-del="${m.id}">🗑️ excluir</span><span class="seen-btn" data-seen="${m.id}" title="Ver quem visualizou">👁️</span>` : ''}</div>${replyQuoteHtml(m)}<div class="msg-content">${esc(m.content).replace(/@(\w+)/g, '<b>@$1</b>')}</div>${img}<div class="reactions"></div>`;
   $('#messages').appendChild(div);
   renderReactions(div, m);
+  bindEditsTag(div, m.id);
   div.querySelector('[data-reply]')?.addEventListener('click', () => startReply(m));
   div.querySelector('.quote')?.addEventListener('click', () => { const orig = m.reply_to && document.querySelector(`.msg[data-id="${m.reply_to.id}"]`); if (orig) orig.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
   div.querySelector('[data-del]')?.addEventListener('click', async () => { if (confirm('Excluir esta mensagem?')) { try { await api('/api/messages/' + m.id, { method: 'DELETE' }); div.remove(); } catch (e) { alert(e.message); } } });
@@ -136,6 +137,29 @@ function addMessage(m, scroll = true) {
   div.querySelector('[data-react]')?.addEventListener('click', () => toggleReactPicker(div, m));
   div.querySelector('[data-edit]')?.addEventListener('click', () => startEdit(div, m));
   if (scroll) scrollBottom();
+}
+// Histórico de edição (só admin): a tag "editada" é clicável e mostra o que
+// a mensagem era antes de cada edição, com quem editou e quando.
+function editedTagHtml(messageId) {
+  return me.role === 'admin'
+    ? ` <span class="edited-tag clickable" data-edits="${messageId}" title="Ver o que era antes">editada</span>`
+    : ' <span class="edited-tag">editada</span>';
+}
+function bindEditsTag(div, messageId) {
+  div.querySelector('[data-edits]')?.addEventListener('click', async () => {
+    let list = div.querySelector('.edits-list');
+    if (list) { list.classList.toggle('hidden'); return; }
+    list = document.createElement('div');
+    list.className = 'edits-list';
+    list.innerHTML = '<p class="muted">Carregando…</p>';
+    div.appendChild(list);
+    try {
+      const r = await api('/api/messages/' + messageId + '/edits');
+      list.innerHTML = r.edits.length
+        ? '<b>Antes de editar:</b><br>' + r.edits.map(e => `<span class="muted">${new Date(e.edited_at).toLocaleString('pt-BR')} — ${esc(e.editor_name)}</span><br>${esc(e.old_content)}`).join('<br><br>')
+        : 'Nenhuma versão anterior registrada.';
+    } catch (e) { list.innerHTML = 'Não consegui carregar.'; }
+  });
 }
 // Reações: mostra os emojis com os nomes de quem reagiu. Tocar num chip
 // reage (ou tira) com aquele emoji; o botão 😊 abre o seletor de emojis.
@@ -209,7 +233,7 @@ function startEdit(div, m) {
       ta.replaceWith(contentDiv);
       if (!div.querySelector('.edited-tag')) {
         const timeEl = div.querySelector('.time');
-        if (timeEl) timeEl.insertAdjacentHTML('afterend', ' <span class="edited-tag">editada</span>');
+        if (timeEl) { timeEl.insertAdjacentHTML('afterend', editedTagHtml(m.id)); bindEditsTag(div, m.id); }
       }
     } catch (e) { alert(e.message); }
   };
@@ -292,7 +316,7 @@ function connectSocket() {
     if (contentDiv) contentDiv.innerHTML = esc(m.content).replace(/@(\w+)/g, '<b>@$1</b>');
     if (m.edited_at && !div.querySelector('.edited-tag')) {
       const timeEl = div.querySelector('.time');
-      if (timeEl) timeEl.insertAdjacentHTML('afterend', ' <span class="edited-tag">editada</span>');
+      if (timeEl) { timeEl.insertAdjacentHTML('afterend', editedTagHtml(m.id)); bindEditsTag(div, m.id); }
     }
   });
   socket.on('presence', () => loadAll().catch(() => {}));

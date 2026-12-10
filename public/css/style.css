@@ -31,6 +31,8 @@ input,select,textarea{background:var(--bg2);color:var(--text);border:1px solid v
 .edit-btn{cursor:pointer;font-size:12px;margin-left:8px;opacity:.8}
 .edit-btn:hover{opacity:1}
 .edited-tag{font-size:11px;font-style:italic;opacity:.6}
+.edited-tag.clickable{cursor:pointer;text-decoration:underline;opacity:.9}
+.edits-list{font-size:13px;margin-top:6px;padding:8px 10px;background:rgba(124,58,237,.12);border-radius:8px;line-height:1.6}
 .reactions{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .react-chip{cursor:pointer;font-size:13px;background:rgba(255,255,255,.12);border:1px solid transparent;border-radius:20px;padding:3px 9px;line-height:1.4}
 .react-chip.mine{border-color:var(--accent2);background:rgba(147,51,234,.35)}

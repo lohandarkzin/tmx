@@ -152,6 +152,15 @@ CREATE TABLE IF NOT EXISTS message_reads(
   read_at TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY(message_id, user_id)
 );
+-- Histórico de edições: cada vez que uma mensagem é editada, o conteúdo
+-- anterior vai para cá (quem editou e quando). Só o admin consulta.
+CREATE TABLE IF NOT EXISTS message_edits(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  old_content TEXT NOT NULL,
+  edited_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 -- Reações: quem reagiu (usuário ou nome cadastrado) e com qual emoji.
 -- reactor_key é 'u<id>' para usuário e 'i<id>' para nome cadastrado:
 -- é ele que impede a mesma pessoa de reagir 2x com o mesmo emoji.

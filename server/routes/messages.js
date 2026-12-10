@@ -132,12 +132,22 @@ router.put('/:id', requireAuth, (req, res) => {
   if (req.user.role !== 'admin' && m.user_id !== req.user.id) return res.status(403).json({ error: 'Só é possível editar as próprias mensagens' });
   const content = sanitizeText(req.body.content || '', 5000);
   if (!content.trim()) return res.status(400).json({ error: 'Mensagem vazia' });
+  // Guarda a versão anterior no histórico (para o admin ver o que era antes).
+  db.prepare('INSERT INTO message_edits(message_id, user_id, old_content) VALUES(?,?,?)').run(m.id, req.user.id, m.content);
   db.prepare("UPDATE messages SET content=?, edited_at=datetime('now') WHERE id=?").run(content, m.id);
   if (req.user.role === 'admin' && m.user_id !== req.user.id) logAdmin(req.user.id, 'edit_message', `msg ${m.id} de usuário ${m.user_id}`);
   const updated = db.prepare(`${MSG_SQL} AND m.id=?`).get(m.id);
   const pub = publicMessage(updated, req.user);
   if (global.__tmxEmitUpdate) global.__tmxEmitUpdate(publicMessage(updated));
   res.json({ message: pub });
+});
+
+// GET /api/messages/:id/edits — só admin: o que a mensagem era antes de cada edição.
+router.get('/:id/edits', requireAuth, requireAdmin, (req, res) => {
+  const m = db.prepare('SELECT * FROM messages WHERE id=?').get(req.params.id);
+  if (!m) return res.status(404).json({ error: 'Mensagem não encontrada' });
+  const rows = db.prepare(`SELECT e.old_content, e.edited_at, u.name AS editor_name, u.username AS editor_username FROM message_edits e JOIN users u ON u.id=e.user_id WHERE e.message_id=? ORDER BY e.id DESC`).all(m.id);
+  res.json({ edits: rows.map(r => ({ old_content: r.old_content, editor_name: r.editor_name, editor_username: r.editor_username, edited_at: toISO(r.edited_at) })) });
 });
 
 // POST /api/messages/:id/view-once — marcar visualização única
