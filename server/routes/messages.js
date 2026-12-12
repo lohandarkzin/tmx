@@ -48,9 +48,12 @@ router.get('/:id/reads', requireAuth, requireAdmin, (req, res) => {
 router.post('/', requireAuth, (req, res) => {
   const content = sanitizeText(req.body.content || '', 5000);
   const image_path = req.body.image_path ? sanitizeText(req.body.image_path, 300) : null;
-  // Áudio (mensagem de voz) não é visualização única.
-  const media_type = ['video', 'image', 'audio'].includes(req.body.media_type) ? req.body.media_type : (image_path && /\.(mp4|webm|mov)$/i.test(image_path) ? 'video' : (image_path && /\.(mp3|ogg|m4a|wav|aac)$/i.test(image_path) ? 'audio' : (image_path ? 'image' : null)));
-  const image_view_once = media_type === 'audio' ? 0 : (req.body.image_view_once ? 1 : 0);
+  // Áudio (mensagem de voz) e arquivo não são visualização única.
+  const media_type = ['video', 'image', 'audio', 'file'].includes(req.body.media_type) ? req.body.media_type : (image_path && /\.(mp4|webm|mov)$/i.test(image_path) ? 'video' : (image_path && /\.(mp3|ogg|m4a|wav|aac)$/i.test(image_path) ? 'audio' : (image_path && /\.(pdf|docx?|xlsx?|pptx?|txt|csv|rtf|odt|ods|odp|zip|rar|7z|epub)$/i.test(image_path) ? 'file' : (image_path ? 'image' : null))));
+  const image_view_once = (media_type === 'audio' || media_type === 'file') ? 0 : (req.body.image_view_once ? 1 : 0);
+  // Nome/tamanho do arquivo: só fazem sentido em mensagem de arquivo.
+  const file_name = media_type === 'file' && req.body.file_name ? sanitizeText(req.body.file_name, 180) : null;
+  const file_size = media_type === 'file' && Number.isFinite(+req.body.file_size) && +req.body.file_size >= 0 ? Math.floor(+req.body.file_size) : null;
   if (!content && !image_path) return res.status(400).json({ error: 'Mensagem vazia' });
   // Enviar como um nome cadastrado: só administrador.
   let identity;
@@ -75,7 +78,7 @@ router.post('/', requireAuth, (req, res) => {
     if ((channel_id && orig.channel_id !== channel_id) || (dm_id && orig.dm_id !== dm_id)) return res.status(400).json({ error: 'Só é possível responder a uma mensagem da mesma conversa' });
     reply_to = orig.id;
   }
-  const info = db.prepare('INSERT INTO messages(channel_id,dm_id,user_id,content,image_path,image_view_once,identity_id,identity_name,identity_color,media_type,reply_to) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(channel_id, dm_id, req.user.id, content, image_path, image_view_once, identity.identity_id, identity.identity_name, identity.identity_color, media_type, reply_to);
+  const info = db.prepare('INSERT INTO messages(channel_id,dm_id,user_id,content,image_path,image_view_once,identity_id,identity_name,identity_color,media_type,reply_to,file_name,file_size) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(channel_id, dm_id, req.user.id, content, image_path, image_view_once, identity.identity_id, identity.identity_name, identity.identity_color, media_type, reply_to, file_name, file_size);
   // Quem enviou leu a própria mensagem: marca como lida para ele.
   markRead(req.user.id, channel_id ? 'c' + channel_id : 'd' + dm_id, info.lastInsertRowid);
   if (identity.identity_id) logAdmin(req.user.id, 'send_as_identity', `${identity.identity_name} (msg ${info.lastInsertRowid})`);

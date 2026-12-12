@@ -52,6 +52,7 @@ function publicMessage(m, viewer) {
     name: displayName, avatar: m.avatar, content: m.content,
     image_path: m.image_path,
     media_type: m.media_type || (m.image_path ? (/\.(mp4|webm|mov)$/i.test(m.image_path) ? 'video' : 'image') : null),
+    file_name: m.file_name || null, file_size: m.file_size || null,
     image_view_once: !!m.image_view_once, viewed_by: viewedBy, viewed_at: toISO(m.viewed_at),
     created_at: toISO(m.created_at), edited_at: toISO(m.edited_at), deleted_at: toISO(m.deleted_at),
     isIdentity, identityName: m.identity_name || null, identityColor: m.identity_color || null,
@@ -79,6 +80,7 @@ function publicMessage(m, viewer) {
         username: origIsId ? (orig.identity_name || orig.username) : orig.username,
         content: (orig.content || '').slice(0, 120),
         media_type: orig.media_type || (orig.image_path ? (/\.(mp4|webm|mov)$/i.test(orig.image_path) ? 'video' : 'image') : null),
+        file_name: orig.file_name || null,
         image_view_once: !!orig.image_view_once,
         color: userColorFor({ id: orig.user_id, color: orig.color }),
       };

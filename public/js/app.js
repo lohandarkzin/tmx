@@ -1,7 +1,7 @@
 // TMX — frontend vanilla (sem build)
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-let me = null, socket = null, channels = [], dms = [], users = [], identities = [], current = null, pendingImage = null, pendingGoogleItems = [], unread = {};
+let me = null, socket = null, channels = [], dms = [], users = [], identities = [], current = null, pendingImage = null, pendingFile = null, pendingGoogleItems = [], unread = {};
 async function api(path, opts = {}) {
   const r = await fetch(path, { headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) }, ...opts });
   const data = await r.json().catch(() => ({}));
@@ -68,6 +68,28 @@ async function openChat(type, id) {
   $('#sidebar').classList.remove('open');
 }
 function scrollBottom() { const m = $('#messages'); m.scrollTop = m.scrollHeight; }
+// Arquivo na conversa: cartão com ícone, nome original, tamanho e Baixar
+// (todo mundo da conversa pode baixar, com o nome original do arquivo).
+function fmtSize(n) {
+  if (!n && n !== 0) return '';
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(0) + ' KB';
+  return (n / (1024 * 1024)).toFixed(1).replace('.', ',') + ' MB';
+}
+function fileIcon(name) {
+  const ext = (String(name || '').split('.').pop() || '').toLowerCase();
+  if (ext === 'pdf') return '📕';
+  if (['doc', 'docx', 'odt', 'rtf', 'txt'].includes(ext)) return '📝';
+  if (['xls', 'xlsx', 'ods', 'csv'].includes(ext)) return '📊';
+  if (['ppt', 'pptx', 'odp'].includes(ext)) return '📽️';
+  if (['zip', 'rar', '7z'].includes(ext)) return '🗜️';
+  if (ext === 'epub') return '📚';
+  return '📄';
+}
+function fileCardHtml(m) {
+  const name = m.file_name || (m.image_path || '').split('/').pop() || 'arquivo';
+  return `<div class="file-card"><span class="fc-icon">${fileIcon(name)}</span><div class="fc-info"><div class="fc-name">${esc(name)}</div><div class="fc-size">${esc(fmtSize(m.file_size))}</div></div><a class="fc-dl" href="${esc(m.image_path)}" download="${esc(name)}">⬇️ Baixar</a></div>`;
+}
 function addMessage(m, scroll = true) {
   if (document.querySelector(`.msg[data-id="${m.id}"]`)) return;
   // Som: toca quando chega mensagem de outra pessoa numa conversa que não
@@ -84,11 +106,14 @@ function addMessage(m, scroll = true) {
   const div = document.createElement('div'); div.className = 'msg' + (m.user_id === me.id ? ' mine' : ''); div.dataset.id = m.id;
   const isVideo = m.media_type === 'video';
   const isAudio = m.media_type === 'audio';
+  const isFile = m.media_type === 'file';
   const filename = m.image_path ? m.image_path.split('/').pop() : '';
-  const dlBtn = (m.image_path && me.role === 'admin') ? ` <a class="dl" href="/api/uploads/download/${esc(filename)}" download>⬇️ Baixar ${isVideo ? 'vídeo' : isAudio ? 'áudio' : 'foto'}</a>` : '';
+  const dlBtn = (m.image_path && me.role === 'admin' && !isFile) ? ` <a class="dl" href="/api/uploads/download/${esc(filename)}" download>⬇️ Baixar ${isVideo ? 'vídeo' : isAudio ? 'áudio' : 'foto'}</a>` : '';
   let img = '';
   if (m.image_path) {
-    if (isAudio) {
+    if (isFile) {
+      img = fileCardHtml(m);
+    } else if (isAudio) {
       img = `<audio src="${esc(m.image_path)}" controls preload="metadata"></audio>` + dlBtn;
     } else {
       const mediaTag = isVideo
@@ -566,6 +591,22 @@ $('#img-input').onchange = e => {
   rd.readAsDataURL(f);
 };
 $('#preview-cancel').onclick = () => { pendingImage = null; pendingGoogleItems = []; $('#preview').classList.add('hidden'); revokePreviewVideo(); $('#preview-video').classList.add('hidden'); $('#preview-video').removeAttribute('src'); $('#img-input').value = ''; };
+// Enviar arquivo: botão 📎 escolhe o arquivo, mostra a barrinha com nome e
+// tamanho, e o envio acontece junto com a mensagem (texto vai de legenda).
+const FILE_EXTS = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'rtf', 'odt', 'ods', 'odp', 'zip', 'rar', '7z', 'epub'];
+$('#file-btn').onclick = () => $('#file-input').click();
+$('#file-input').onchange = e => {
+  const f = e.target.files[0]; if (!f) return;
+  const ext = (f.name.split('.').pop() || '').toLowerCase();
+  if (!FILE_EXTS.includes(ext)) { alert('Tipo de arquivo não permitido. Use PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, TXT, CSV, ZIP, RAR ou 7Z.'); e.target.value = ''; return; }
+  if (f.size > 50 * 1024 * 1024) { alert('Arquivo maior que 50 MB'); e.target.value = ''; return; }
+  pendingFile = f;
+  const bar = $('#file-bar');
+  bar.innerHTML = `<span class="fb-name">${fileIcon(f.name)} <b>${esc(f.name)}</b> <span class="muted">(${esc(fmtSize(f.size))})</span></span><button type="button" id="file-cancel">Cancelar</button>`;
+  bar.classList.remove('hidden');
+  $('#file-cancel').onclick = () => { pendingFile = null; bar.classList.add('hidden'); bar.innerHTML = ''; $('#file-input').value = ''; };
+  $('#msg-input').focus();
+};
 // Marcar com @: ao digitar @ no campo de mensagem, mostra uma lista com
 // usuários e (para o admin) nomes cadastrados; tocar insere a marcação.
 // O usuário marcado recebe a notificação mesmo estando online.
@@ -628,6 +669,8 @@ function replySnippet(r) {
   if (r.content) return r.content.length > 80 ? r.content.slice(0, 80) + '…' : r.content;
   if (r.media_type === 'video') return '🎬 Vídeo';
   if (r.media_type === 'image') return '📷 Foto';
+  if (r.media_type === 'audio') return '🎤 Áudio';
+  if (r.media_type === 'file') return '📎 ' + (r.file_name || 'Arquivo');
   return 'Mensagem';
 }
 function replyQuoteHtml(m) {
@@ -635,7 +678,7 @@ function replyQuoteHtml(m) {
   return `<div class="quote" data-quote="${r.id}">↩ <b>${esc(r.name || 'TMX')}</b> ${esc(replySnippet(r))}</div>`;
 }
 function startReply(m) {
-  replyingTo = { id: m.id, name: m.name, content: m.content, media_type: m.media_type, image_view_once: m.image_view_once };
+  replyingTo = { id: m.id, name: m.name, content: m.content, media_type: m.media_type, image_view_once: m.image_view_once, file_name: m.file_name };
   const bar = $('#reply-bar');
   if (!bar) return; // página antiga em cache sem a barra de resposta
   bar.innerHTML = `<span class="rb-text">↩️ Respondendo a <b>${esc(m.name || m.username)}</b>: ${esc(replySnippet(replyingTo))}</span><button type="button" id="reply-cancel" aria-label="Cancelar resposta">✕</button>`;
@@ -655,7 +698,7 @@ $('#composer').onsubmit = async e => {
   e.preventDefault(); if (!current) return alert('Escolha um canal ou conversa');
   if (sending) return;
   const content = $('#msg-input').value;
-  if (!content.trim() && !pendingAudio && !pendingImage && pendingGoogleItems.length === 0) return;
+  if (!content.trim() && !pendingAudio && !pendingImage && !pendingFile && pendingGoogleItems.length === 0) return;
   sending = true;
   const sendBtn = $('#composer button[type="submit"]');
   if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = 'Enviando…'; }
@@ -672,6 +715,7 @@ $('#composer').onsubmit = async e => {
       pendingAudio = null; const bar = $('#audio-bar'); bar.classList.add('hidden'); bar.innerHTML = '';
     }
     if (pendingImage) { const fd = new FormData(); fd.append('media', pendingImage); const r = await fetch('/api/uploads/image', { method: 'POST', body: fd }); const d = await r.json(); if (!r.ok) throw new Error(d.error); attachments.push({ path: d.path, media_type: d.media_type || null }); pendingImage = null; $('#preview').classList.add('hidden'); revokePreviewVideo(); $('#preview-video').classList.add('hidden'); }
+    if (pendingFile) { const fd = new FormData(); fd.append('file', pendingFile); const r = await fetch('/api/uploads/file', { method: 'POST', body: fd }); const d = await r.json(); if (!r.ok) throw new Error(d.error); attachments.push({ path: d.path, media_type: 'file', file_name: d.file_name, file_size: d.file_size }); pendingFile = null; const fb = $('#file-bar'); fb.classList.add('hidden'); fb.innerHTML = ''; $('#file-input').value = ''; }
     for (const item of pendingGoogleItems) attachments.push({ path: item.path, media_type: item.media_type });
     pendingGoogleItems = [];
     const identityId = $('#send-as')?.value ? +$('#send-as').value : null;
@@ -680,7 +724,7 @@ $('#composer').onsubmit = async e => {
       await api('/api/messages', { method: 'POST', body: JSON.stringify({ ...dest, content, image_view_once: $('#view-once-check').checked, ...(identityId ? { identityId } : {}), ...(replyingTo ? { reply_to: replyingTo.id } : {}) }) });
     } else {
       for (let i = 0; i < attachments.length; i++) {
-        await api('/api/messages', { method: 'POST', body: JSON.stringify({ ...dest, content: i === 0 ? content : '', image_path: attachments[i].path, media_type: attachments[i].media_type, image_view_once: $('#view-once-check').checked, ...(identityId ? { identityId } : {}), ...(replyingTo ? { reply_to: replyingTo.id } : {}) }) });
+        await api('/api/messages', { method: 'POST', body: JSON.stringify({ ...dest, content: i === 0 ? content : '', image_path: attachments[i].path, media_type: attachments[i].media_type, ...(attachments[i].file_name ? { file_name: attachments[i].file_name, file_size: attachments[i].file_size } : {}), image_view_once: $('#view-once-check').checked, ...(identityId ? { identityId } : {}), ...(replyingTo ? { reply_to: replyingTo.id } : {}) }) });
       }
     }
     $('#view-once-check').checked = false; cancelReply();

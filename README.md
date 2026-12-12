@@ -102,6 +102,12 @@ painel admin).
   Em DM, o nome de quem reagiu é mascarado para o usuário comum.
 - **Mensagem de voz:** botão 🎤 no compositor grava áudio com o microfone
   (até 10 MB, WEBM/MP4/MP3/OGG/M4A/WAV/AAC) e envia com player na mensagem.
+- **Enviar arquivo:** botão 📎 no compositor envia documento/arquivo
+  (PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, TXT, CSV, RTF, ODT/ODS/ODP,
+  ZIP/RAR/7Z, EPUB, até 50 MB). Na conversa aparece um cartão com ícone,
+  nome original, tamanho e botão "Baixar" para todos da conversa (o
+  download sai com o nome original). Executável e HTML/SVG/JS são
+  recusados por segurança. Arquivo não é visualização única.
 - **Editar mensagem:** o autor edita a própria mensagem e o admin edita qualquer
   uma (botão ✏️ na mensagem); a mensagem editada mostra "editada" e a mudança
   chega ao vivo para quem está vendo a conversa.

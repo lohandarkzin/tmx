@@ -194,6 +194,8 @@ addColumn('messages', 'identity_name', 'TEXT');
 addColumn('messages', 'identity_color', 'TEXT');
 addColumn('messages', 'media_type', 'TEXT');
 addColumn('messages', 'reply_to', 'INTEGER REFERENCES messages(id) ON DELETE SET NULL');
+addColumn('messages', 'file_name', 'TEXT');
+addColumn('messages', 'file_size', 'INTEGER');
 addColumn('scheduled_messages', 'identity_id', 'INTEGER REFERENCES identities(id) ON DELETE SET NULL');
 addColumn('scheduled_messages', 'identity_name', 'TEXT');
 addColumn('scheduled_messages', 'identity_color', 'TEXT');

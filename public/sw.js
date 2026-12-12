@@ -1,5 +1,5 @@
 // TMX — service worker do PWA: cache do app shell + notificações push.
-const CACHE = 'tmx-v13';
+const CACHE = 'tmx-v14';
 const SHELL = [
   '/', '/index.html', '/css/style.css', '/js/app.js', '/js/admin.js',
   '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png',

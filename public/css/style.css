@@ -14,7 +14,7 @@ input,select,textarea{background:var(--bg2);color:var(--text);border:1px solid v
 .side-footer{margin-top:auto;display:flex;flex-direction:column;gap:6px}.side-footer button{background:var(--msg);color:var(--text)}
 #main{flex:1;display:flex;flex-direction:column;min-width:0}.fcm-banner{display:block;width:100%;padding:12px;font-size:16px;font-weight:700;border-radius:0;background:linear-gradient(135deg,#7c3aed,#9333ea)}#chat-header{padding:calc(14px + env(safe-area-inset-top,0px)) 14px 14px;border-bottom:1px solid var(--border);display:flex;gap:10px;align-items:center;font-weight:700}#menu-btn{display:none}
 #messages{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px}.msg{background:var(--msg);padding:11px 14px;border-radius:16px;max-width:75%;line-height:1.45;overflow-wrap:anywhere}.msg.mine{align-self:flex-end;background:var(--accent);color:#fff}.msg .meta{font-size:12px;opacity:.8;margin-bottom:4px}.msg img{max-width:100%;border-radius:8px;display:block;margin-top:6px}.msg video{max-width:100%;border-radius:8px;display:block;margin-top:6px}.identity-badge{color:#fff;padding:2px 8px;border-radius:20px;font-size:12px;font-weight:700}.dl{font-size:12px;color:var(--text);opacity:.85}.view-once-box{border:1px dashed var(--border);border-radius:8px;padding:12px;margin-top:6px;cursor:pointer;text-align:center}#send-as{width:auto;margin:0;flex:0 0 150px;font-size:14px;padding:9px 10px}#preview video{max-width:200px;border-radius:8px}.msg .time{font-size:11px;opacity:.7}.msg .del{cursor:pointer;font-size:12px;margin-left:8px}
-#composer{display:flex;gap:8px;padding:12px 12px calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--border);align-items:center}#composer input{flex:1;margin:0}#composer button{width:auto}#msg-input{flex:1 1 auto;font-size:16px;padding:12px 14px}#img-btn,#mic-btn{flex:0 0 auto;padding:8px 10px;font-size:14px}#composer button[type=submit]{flex:0 0 auto;padding:8px 12px;font-size:13px}
+#composer{display:flex;gap:8px;padding:12px 12px calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--border);align-items:center}#composer input{flex:1;margin:0}#composer button{width:auto}#msg-input{flex:1 1 auto;font-size:16px;padding:12px 14px}#img-btn,#mic-btn,#file-btn{flex:0 0 auto;padding:8px 10px;font-size:14px}#composer button[type=submit]{flex:0 0 auto;padding:8px 12px;font-size:13px}
 #mention-list{background:var(--card);border-top:1px solid var(--border);max-height:220px;overflow-y:auto}
 #mention-list div{padding:10px 14px;cursor:pointer;display:flex;align-items:center;gap:8px}
 #mention-list div:hover,#mention-list div.sel{background:var(--msg)}
@@ -47,6 +47,16 @@ input,select,textarea{background:var(--bg2);color:var(--text);border:1px solid v
 #audio-bar{background:var(--card);border-top:1px solid var(--border);padding:10px 14px;display:flex;align-items:center;gap:10px;font-size:14px;flex-wrap:wrap}
 #audio-bar audio{flex:1;min-width:180px}
 #audio-bar button{flex:0 0 auto}
+#file-bar{background:var(--card);border-top:1px solid var(--border);padding:10px 14px;display:flex;align-items:center;gap:10px;font-size:14px;flex-wrap:wrap}
+#file-bar .fb-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#file-bar button{flex:0 0 auto}
+.file-card{display:flex;align-items:center;gap:10px;margin-top:6px;background:rgba(0,0,0,.18);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+.file-card .fc-icon{font-size:26px;flex:0 0 auto}
+.file-card .fc-info{flex:1;min-width:0}
+.file-card .fc-name{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file-card .fc-size{font-size:12px;opacity:.75}
+.file-card .fc-dl{flex:0 0 auto;background:var(--accent);color:#fff;border-radius:8px;padding:7px 12px;font-size:13px;text-decoration:none}
+.msg.mine .file-card .fc-dl{background:rgba(255,255,255,.22)}
 #mic-btn.recording{background:#ef4444}
 #reply-bar{background:var(--card);border-top:1px solid var(--border);padding:10px 14px;display:flex;align-items:center;gap:8px;font-size:14px}
 #reply-bar .rb-text{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -59,4 +69,4 @@ input,select,textarea{background:var(--bg2);color:var(--text);border:1px solid v
 .view-once{filter:blur(18px);cursor:pointer}
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px solid var(--border);padding:8px;text-align:left}
 @media(max-width:900px){#users-panel{display:none}#sidebar{position:fixed;z-index:5;height:100vh;transform:translateX(-100%);transition:.2s}#sidebar.open{transform:none}#menu-btn{display:block}.msg{max-width:90%}}
-@media(max-width:600px){#sidebar{width:85vw}#composer{flex-wrap:wrap}#msg-input{order:1;flex:1 1 100%;font-size:15px;padding:12px}#send-as{order:2;flex:0 1 auto;font-size:13px;max-width:150px}#mic-btn{order:3}#img-btn{order:3}#composer button[type=submit]{order:4;margin-left:auto}}
+@media(max-width:600px){#sidebar{width:85vw}#composer{flex-wrap:wrap}#msg-input{order:1;flex:1 1 100%;font-size:15px;padding:12px}#send-as{order:2;flex:0 1 auto;font-size:13px;max-width:150px}#mic-btn{order:3}#img-btn{order:3}#file-btn{order:3}#composer button[type=submit]{order:4;margin-left:auto}}

@@ -20,9 +20,9 @@ async function openAdmin() {
     <table><tr><th>Nome</th><th>Cor</th><th>Ações</th></tr>
     ${idents.identities.map(i => `<tr><td><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${i.color}"></span> ${i.name}</td><td>${i.color}</td><td><button data-editident="${i.id}" data-n="${i.name}" data-c="${i.color}">Editar</button> <button data-delident="${i.id}">Excluir</button></td></tr>`).join('') || '<tr><td colspan="3">Nenhum nome cadastrado</td></tr>'}</table>
     <input id="ni-name" placeholder="Nome (ex: Atendimento)"><input id="ni-color" type="color" value="#7c3aed" style="width:60px"><button id="ni-save">Cadastrar nome</button><p id="ni-msg"></p>
-    <h3>Fotos e vídeos (só admin — download)</h3>
+    <h3>Fotos, vídeos e arquivos (só admin — download)</h3>
     <table><tr><th>Mídia</th><th>Tipo</th><th>Enviada por</th><th>Data</th><th>Ações</th></tr>
-    ${media.media.map(x => `<tr><td>${x.media_type === 'video' ? '🎬' : '🖼️'} <a href="${x.image_path}" target="_blank">${x.filename}</a></td><td>${x.media_type === 'video' ? 'Vídeo' : 'Foto'}</td><td>${x.sender}</td><td>${new Date(x.created_at).toLocaleString('pt-BR')}</td><td><a href="/api/uploads/download/${x.filename}" download>Baixar</a></td></tr>`).join('') || '<tr><td colspan="5">Nenhuma mídia enviada</td></tr>'}</table>
+    ${media.media.map(x => `<tr><td>${{ video: '🎬', audio: '🎤', file: '📎' }[x.media_type] || '🖼️'} <a href="${x.image_path}" target="_blank">${x.file_name || x.filename}</a></td><td>${{ video: 'Vídeo', audio: 'Áudio', file: 'Arquivo' }[x.media_type] || 'Foto'}</td><td>${x.sender}</td><td>${new Date(x.created_at).toLocaleString('pt-BR')}</td><td><a href="/api/uploads/download/${x.filename}" download>Baixar</a></td></tr>`).join('') || '<tr><td colspan="5">Nenhuma mídia enviada</td></tr>'}</table>
     <h3>Agendar mensagem (só admin)</h3>
     <textarea id="sch-content" placeholder="Mensagem…"></textarea>
     <select id="sch-identity"><option value="">Enviar como eu</option>${idents.identities.map(i => `<option value="${i.id}">Como: ${i.name}</option>`).join('')}</select>

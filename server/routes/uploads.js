@@ -12,6 +12,15 @@ const ALLOWED_AUDIO = { 'audio/webm': '.webm', 'audio/mp4': '.mp4', 'audio/mpeg'
 const IMAGE_MAX = 5 * 1024 * 1024;
 const VIDEO_MAX = 120 * 1024 * 1024;
 const AUDIO_MAX = 10 * 1024 * 1024;
+// Arquivos/documentos: lista fechada de extensões seguras. Nada de
+// executável nem HTML/SVG/JS — os uploads são servidos na mesma origem do
+// TMX, então um .html enviado por alguém rodaria como página do site.
+const ALLOWED_FILE_EXT = new Set(['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'rtf', 'odt', 'ods', 'odp', 'zip', 'rar', '7z', 'epub']);
+const FILE_MAX = 50 * 1024 * 1024;
+function fileExtOf(name) {
+  const m = /\.([a-z0-9]+)$/i.exec(String(name || ''));
+  return m ? m[1].toLowerCase() : '';
+}
 const ALL_EXT = { ...ALLOWED_MEDIA, ...ALLOWED_AUDIO };
 const storage = multer.diskStorage({
   destination: UPLOAD_DIR,
@@ -31,6 +40,19 @@ const audioUpload = multer({
   storage,
   limits: { fileSize: AUDIO_MAX },
   fileFilter: (req, file, cb) => ALLOWED_AUDIO[file.mimetype] ? cb(null, true) : cb(new Error('Tipo de áudio não permitido. Use WEBM, MP4, MP3, OGG, M4A, WAV ou AAC.'))
+});
+// Arquivo: a extensão vem do nome original (validada na lista fechada);
+// o nome guardado no servidor é gerado, nunca o nome que veio do aparelho.
+const fileStorage = multer.diskStorage({
+  destination: UPLOAD_DIR,
+  filename: (req, file, cb) => cb(null, Date.now() + '-' + Math.round(Math.random() * 1e9) + '.' + fileExtOf(file.originalname))
+});
+const fileUpload = multer({
+  storage: fileStorage,
+  limits: { fileSize: FILE_MAX },
+  fileFilter: (req, file, cb) => ALLOWED_FILE_EXT.has(fileExtOf(file.originalname))
+    ? cb(null, true)
+    : cb(new Error('Tipo de arquivo não permitido. Use PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, TXT, CSV, ZIP, RAR ou 7Z.'))
 });
 function mediaTypeOf(file) {
   return file.mimetype.startsWith('video/') ? 'video' : 'image';
@@ -77,6 +99,21 @@ router.post('/audio', requireAuth, (req, res) => {
     }
     if (!req.file) return res.status(400).json({ error: 'Nenhum áudio enviado' });
     res.json({ path: '/uploads/' + req.file.filename, media_type: 'audio' });
+  });
+});
+
+// POST /api/uploads/file — arquivo/documento (até 50 MB). Devolve também o
+// nome original (só para mostrar na conversa e baixar com esse nome) e o
+// tamanho. O nome original nunca vira caminho no servidor.
+router.post('/file', requireAuth, (req, res) => {
+  fileUpload.single('file')(req, res, err => {
+    if (err) {
+      if (err.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error: 'Arquivo maior que 50 MB' });
+      return res.status(400).json({ error: err.message || 'Falha no upload' });
+    }
+    if (!req.file) return res.status(400).json({ error: 'Nenhum arquivo enviado' });
+    const original = path.basename(String(req.file.originalname || 'arquivo')).replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 180) || 'arquivo';
+    res.json({ path: '/uploads/' + req.file.filename, media_type: 'file', file_name: original, file_size: req.file.size });
   });
 });
 
