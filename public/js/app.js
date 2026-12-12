@@ -646,23 +646,36 @@ function cancelReply() { replyingTo = null; const bar = $('#reply-bar'); if (bar
 // O X da barra de resposta: delegado na barra (funciona mesmo se a barra
 // for remontada) e não depende do botão existir na hora do clique.
 $('#reply-bar').addEventListener('click', e => { if (e.target.closest('#reply-cancel')) cancelReply(); });
+// Trava contra envio duplicado: enquanto uma mensagem está sendo enviada,
+// novos toques no Enviar (ou Enter repetido) são ignorados. Sem isso, cada
+// toque durante a espera lia o texto ainda no campo e mandava de novo —
+// foi assim que um toque só virou várias mensagens iguais.
+let sending = false;
 $('#composer').onsubmit = async e => {
   e.preventDefault(); if (!current) return alert('Escolha um canal ou conversa');
-  const attachments = [];
-  if (pendingAudio) {
-    const fd = new FormData(); fd.append('audio', pendingAudio);
-    const r = await fetch('/api/uploads/audio', { method: 'POST', body: fd });
-    const d = await r.json(); if (!r.ok) return alert(d.error);
-    attachments.push({ path: d.path, media_type: 'audio' });
-    pendingAudio = null; const bar = $('#audio-bar'); bar.classList.add('hidden'); bar.innerHTML = '';
-  }
-  if (pendingImage) { const fd = new FormData(); fd.append('media', pendingImage); const r = await fetch('/api/uploads/image', { method: 'POST', body: fd }); const d = await r.json(); if (!r.ok) return alert(d.error); attachments.push({ path: d.path, media_type: d.media_type || null }); pendingImage = null; $('#preview').classList.add('hidden'); revokePreviewVideo(); $('#preview-video').classList.add('hidden'); }
-  for (const item of pendingGoogleItems) attachments.push({ path: item.path, media_type: item.media_type });
-  pendingGoogleItems = [];
-  const content = $('#msg-input').value; if (!content.trim() && attachments.length === 0) return;
-  const identityId = $('#send-as')?.value ? +$('#send-as').value : null;
-  const dest = current.type === 'channel' ? { channel_id: current.id } : { dm_id: current.id };
+  if (sending) return;
+  const content = $('#msg-input').value;
+  if (!content.trim() && !pendingAudio && !pendingImage && pendingGoogleItems.length === 0) return;
+  sending = true;
+  const sendBtn = $('#composer button[type="submit"]');
+  if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = 'Enviando…'; }
+  // Limpa o campo já no começo: o texto sai da tela na hora e nenhum
+  // reenvio acidental consegue lê-lo de novo. Se falhar, volta pro campo.
+  $('#msg-input').value = ''; $('#mention-list').classList.add('hidden');
   try {
+    const attachments = [];
+    if (pendingAudio) {
+      const fd = new FormData(); fd.append('audio', pendingAudio);
+      const r = await fetch('/api/uploads/audio', { method: 'POST', body: fd });
+      const d = await r.json(); if (!r.ok) throw new Error(d.error);
+      attachments.push({ path: d.path, media_type: 'audio' });
+      pendingAudio = null; const bar = $('#audio-bar'); bar.classList.add('hidden'); bar.innerHTML = '';
+    }
+    if (pendingImage) { const fd = new FormData(); fd.append('media', pendingImage); const r = await fetch('/api/uploads/image', { method: 'POST', body: fd }); const d = await r.json(); if (!r.ok) throw new Error(d.error); attachments.push({ path: d.path, media_type: d.media_type || null }); pendingImage = null; $('#preview').classList.add('hidden'); revokePreviewVideo(); $('#preview-video').classList.add('hidden'); }
+    for (const item of pendingGoogleItems) attachments.push({ path: item.path, media_type: item.media_type });
+    pendingGoogleItems = [];
+    const identityId = $('#send-as')?.value ? +$('#send-as').value : null;
+    const dest = current.type === 'channel' ? { channel_id: current.id } : { dm_id: current.id };
     if (attachments.length === 0) {
       await api('/api/messages', { method: 'POST', body: JSON.stringify({ ...dest, content, image_view_once: $('#view-once-check').checked, ...(identityId ? { identityId } : {}), ...(replyingTo ? { reply_to: replyingTo.id } : {}) }) });
     } else {
@@ -670,8 +683,16 @@ $('#composer').onsubmit = async e => {
         await api('/api/messages', { method: 'POST', body: JSON.stringify({ ...dest, content: i === 0 ? content : '', image_path: attachments[i].path, media_type: attachments[i].media_type, image_view_once: $('#view-once-check').checked, ...(identityId ? { identityId } : {}), ...(replyingTo ? { reply_to: replyingTo.id } : {}) }) });
       }
     }
-    $('#msg-input').value = ''; $('#view-once-check').checked = false; $('#mention-list').classList.add('hidden'); cancelReply();
-  } catch (err) { alert(err.message); }
+    $('#view-once-check').checked = false; cancelReply();
+  } catch (err) {
+    // Devolve o texto pro campo pra não perder a mensagem (se ele não
+    // digitou outra coisa enquanto esperava).
+    if (!$('#msg-input').value) $('#msg-input').value = content;
+    alert(err.message);
+  } finally {
+    sending = false;
+    if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = 'Enviar'; }
+  }
 };
 $('#search-btn').onclick = async () => { const q = $('#search-input').value; if (!q) return; const r = await api('/api/search?q=' + encodeURIComponent(q)); $('#search-results').innerHTML = `<b>Usuários:</b> ${r.users.map(u => esc(u.name)).join(', ') || '—'}<br><b>Canais:</b> ${r.channels.map(c => esc(c.name)).join(', ') || '—'}<br><b>Mensagens:</b> ${r.messages.map(m => esc(m.content.slice(0, 60))).join('<br>') || '—'}`; };
 $('#new-dm-btn').onclick = async () => { const u = prompt('Nome de usuário para conversar:'); if (!u) return; const target = users.find(x => x.username === u); if (!target) return alert('Usuário não encontrado'); const { dm } = await api('/api/dms', { method: 'POST', body: JSON.stringify({ user_id: target.id }) }); await loadAll(); openChat('dm', dm.id); };
