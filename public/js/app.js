@@ -88,7 +88,7 @@ function fileIcon(name) {
 }
 function fileCardHtml(m) {
   const name = m.file_name || (m.image_path || '').split('/').pop() || 'arquivo';
-  return `<div class="file-card"><span class="fc-icon">${fileIcon(name)}</span><div class="fc-info"><div class="fc-name">${esc(name)}</div><div class="fc-size">${esc(fmtSize(m.file_size))}</div></div><a class="fc-dl" href="${esc(m.image_path)}" download="${esc(name)}">⬇️ Baixar</a></div>`;
+  return `<div class="file-card"><span class="fc-icon">${fileIcon(name)}</span><div class="fc-info"><div class="fc-name">${esc(name)}</div><div class="fc-size">${esc(fmtSize(m.file_size))}</div></div><a class="fc-dl" href="${esc(m.image_path)}?name=${encodeURIComponent(name)}" download="${esc(name)}">⬇️ Baixar</a></div>`;
 }
 function addMessage(m, scroll = true) {
   if (document.querySelector(`.msg[data-id="${m.id}"]`)) return;

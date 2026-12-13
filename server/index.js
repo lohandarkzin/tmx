@@ -20,7 +20,17 @@ app.use(cors({ origin: process.env.CORS_ORIGIN || true, credentials: true }));
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
-app.use('/uploads', express.static(UPLOAD_DIR));
+// Arquivo da conversa (link com ?name=): força download com o nome original.
+// Sem o ?name= (foto/vídeo/áudio na conversa), serve normal para exibir.
+app.use('/uploads', express.static(UPLOAD_DIR, {
+  setHeaders: (res) => {
+    const name = res.req && res.req.query && res.req.query.name;
+    if (name) {
+      const safe = String(name).replace(/["\r\n]/g, '').slice(0, 180);
+      if (safe) res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safe)}`);
+    }
+  },
+}));
 // Ícones do PWA gerados em tempo de execução (ver server/icons.js)
 app.get('/icons/icon-:size.png', (req, res) => {
   const size = Number(req.params.size);
