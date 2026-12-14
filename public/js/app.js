@@ -320,6 +320,24 @@ async function toggleRecording() {
   } catch (e) { alert('Não consegui acessar o microfone. Permita o acesso nas configurações do navegador.'); }
 }
 function stopRecording() { if (mediaRecorder && mediaRecorder.state === 'recording') mediaRecorder.stop(); }
+// Aviso de print: o APK (Android 14+) dispara 'tmx-screenshot' quando tiram
+// print da tela; no computador, a tecla PrintScreen também avisa. Quem
+// recebe o alerta é o administrador — quem tirou o print não vê nada.
+function reportScreenshot() {
+  if (!me) return;
+  const body = current ? (current.type === 'channel' ? { channel_id: current.id } : { dm_id: current.id }) : {};
+  fetch('/api/alerts/screenshot', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+}
+window.addEventListener('tmx-screenshot', reportScreenshot);
+document.addEventListener('keyup', (e) => { if (e.key === 'PrintScreen') reportScreenshot(); });
+// Aviso na tela para o admin quando alguém tira print.
+function showScreenshotToast(text) {
+  const div = document.createElement('div');
+  div.textContent = text;
+  div.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:9999;background:#7c3aed;color:#fff;padding:12px 18px;border-radius:12px;font-weight:600;box-shadow:0 6px 24px rgba(0,0,0,.45);max-width:92vw;text-align:center';
+  document.body.appendChild(div);
+  setTimeout(() => div.remove(), 8000);
+}
 function connectSocket() {
   socket = io();
   // Ao (re)conectar, entra de novo na conversa aberta — sem isso, depois de
@@ -345,6 +363,7 @@ function connectSocket() {
     }
   });
   socket.on('presence', () => loadAll().catch(() => {}));
+  socket.on('screenshot_alert', d => { if (me && me.role === 'admin') showScreenshotToast(d.text); });
   setInterval(() => socket.emit('heartbeat'), 30000);
   // Segurança: busca rápida a cada 5s pelas mensagens novas da conversa aberta,
   // para elas aparecerem sozinhas mesmo se o socket cair ou falhar.
