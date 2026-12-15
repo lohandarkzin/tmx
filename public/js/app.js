@@ -84,6 +84,7 @@ function fileIcon(name) {
   if (['ppt', 'pptx', 'odp'].includes(ext)) return '📽️';
   if (['zip', 'rar', '7z'].includes(ext)) return '🗜️';
   if (ext === 'epub') return '📚';
+  if (['mp3', 'ogg', 'opus', 'm4a', 'wav', 'aac'].includes(ext)) return '🎤';
   return '📄';
 }
 function fileCardHtml(m) {
@@ -612,13 +613,18 @@ $('#img-input').onchange = e => {
 $('#preview-cancel').onclick = () => { pendingImage = null; pendingGoogleItems = []; $('#preview').classList.add('hidden'); revokePreviewVideo(); $('#preview-video').classList.add('hidden'); $('#preview-video').removeAttribute('src'); $('#img-input').value = ''; };
 // Enviar arquivo: botão 📎 escolhe o arquivo, mostra a barrinha com nome e
 // tamanho, e o envio acontece junto com a mensagem (texto vai de legenda).
+// Áudio escolhido como arquivo (ex.: áudio do WhatsApp) vai como mensagem
+// de voz, com player na conversa.
 const FILE_EXTS = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'rtf', 'odt', 'ods', 'odp', 'zip', 'rar', '7z', 'epub'];
+const AUDIO_FILE_EXTS = ['mp3', 'ogg', 'opus', 'm4a', 'wav', 'aac'];
 $('#file-btn').onclick = () => $('#file-input').click();
 $('#file-input').onchange = e => {
   const f = e.target.files[0]; if (!f) return;
   const ext = (f.name.split('.').pop() || '').toLowerCase();
-  if (!FILE_EXTS.includes(ext)) { alert('Tipo de arquivo não permitido. Use PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, TXT, CSV, ZIP, RAR ou 7Z.'); e.target.value = ''; return; }
-  if (f.size > 50 * 1024 * 1024) { alert('Arquivo maior que 50 MB'); e.target.value = ''; return; }
+  const isAudio = AUDIO_FILE_EXTS.includes(ext);
+  if (!isAudio && !FILE_EXTS.includes(ext)) { alert('Tipo de arquivo não permitido. Use PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, TXT, CSV, ZIP, RAR, 7Z ou áudio (MP3, OGG, OPUS, M4A).'); e.target.value = ''; return; }
+  if (isAudio && f.size > 10 * 1024 * 1024) { alert('Áudio maior que 10 MB'); e.target.value = ''; return; }
+  if (!isAudio && f.size > 50 * 1024 * 1024) { alert('Arquivo maior que 50 MB'); e.target.value = ''; return; }
   pendingFile = f;
   const bar = $('#file-bar');
   bar.innerHTML = `<span class="fb-name">${fileIcon(f.name)} <b>${esc(f.name)}</b> <span class="muted">(${esc(fmtSize(f.size))})</span></span><button type="button" id="file-cancel">Cancelar</button>`;
@@ -734,7 +740,19 @@ $('#composer').onsubmit = async e => {
       pendingAudio = null; const bar = $('#audio-bar'); bar.classList.add('hidden'); bar.innerHTML = '';
     }
     if (pendingImage) { const fd = new FormData(); fd.append('media', pendingImage); const r = await fetch('/api/uploads/image', { method: 'POST', body: fd }); const d = await r.json(); if (!r.ok) throw new Error(d.error); attachments.push({ path: d.path, media_type: d.media_type || null }); pendingImage = null; $('#preview').classList.add('hidden'); revokePreviewVideo(); $('#preview-video').classList.add('hidden'); }
-    if (pendingFile) { const fd = new FormData(); fd.append('file', pendingFile); const r = await fetch('/api/uploads/file', { method: 'POST', body: fd }); const d = await r.json(); if (!r.ok) throw new Error(d.error); attachments.push({ path: d.path, media_type: 'file', file_name: d.file_name, file_size: d.file_size }); pendingFile = null; const fb = $('#file-bar'); fb.classList.add('hidden'); fb.innerHTML = ''; $('#file-input').value = ''; }
+    if (pendingFile) {
+      const ext = (pendingFile.name.split('.').pop() || '').toLowerCase();
+      if (AUDIO_FILE_EXTS.includes(ext)) {
+        const fd = new FormData(); fd.append('audio', pendingFile);
+        const r = await fetch('/api/uploads/audio', { method: 'POST', body: fd }); const d = await r.json(); if (!r.ok) throw new Error(d.error);
+        attachments.push({ path: d.path, media_type: 'audio' });
+      } else {
+        const fd = new FormData(); fd.append('file', pendingFile);
+        const r = await fetch('/api/uploads/file', { method: 'POST', body: fd }); const d = await r.json(); if (!r.ok) throw new Error(d.error);
+        attachments.push({ path: d.path, media_type: 'file', file_name: d.file_name, file_size: d.file_size });
+      }
+      pendingFile = null; const fb = $('#file-bar'); fb.classList.add('hidden'); fb.innerHTML = ''; $('#file-input').value = '';
+    }
     for (const item of pendingGoogleItems) attachments.push({ path: item.path, media_type: item.media_type });
     pendingGoogleItems = [];
     const identityId = $('#send-as')?.value ? +$('#send-as').value : null;

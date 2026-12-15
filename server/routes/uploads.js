@@ -8,7 +8,11 @@ const router = express.Router();
 const ALLOWED_IMAGE = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' };
 const ALLOWED_VIDEO = { 'video/mp4': '.mp4', 'video/webm': '.webm', 'video/quicktime': '.mov' };
 const ALLOWED_MEDIA = { ...ALLOWED_IMAGE, ...ALLOWED_VIDEO };
-const ALLOWED_AUDIO = { 'audio/webm': '.webm', 'audio/mp4': '.mp4', 'audio/mpeg': '.mp3', 'audio/ogg': '.ogg', 'audio/x-m4a': '.m4a', 'audio/wav': '.wav', 'audio/aac': '.aac' };
+const ALLOWED_AUDIO = { 'audio/webm': '.webm', 'audio/mp4': '.mp4', 'audio/mpeg': '.mp3', 'audio/ogg': '.ogg', 'audio/opus': '.ogg', 'application/ogg': '.ogg', 'audio/x-m4a': '.m4a', 'audio/wav': '.wav', 'audio/aac': '.aac' };
+// Áudio escolhido como arquivo (ex.: áudio do WhatsApp, que vem .opus):
+// aceita também pela extensão, porque o aparelho nem sempre informa o
+// tipo certo. .opus é guardado como .ogg (mesmo formato, toca no player).
+const AUDIO_FILE_EXT = { opus: '.ogg', ogg: '.ogg', mp3: '.mp3', m4a: '.m4a', wav: '.wav', aac: '.aac', webm: '.webm', mp4: '.mp4' };
 const IMAGE_MAX = 5 * 1024 * 1024;
 const VIDEO_MAX = 120 * 1024 * 1024;
 const AUDIO_MAX = 10 * 1024 * 1024;
@@ -24,7 +28,7 @@ function fileExtOf(name) {
 const ALL_EXT = { ...ALLOWED_MEDIA, ...ALLOWED_AUDIO };
 const storage = multer.diskStorage({
   destination: UPLOAD_DIR,
-  filename: (req, file, cb) => cb(null, Date.now() + '-' + Math.round(Math.random() * 1e9) + (ALL_EXT[file.mimetype] || '.bin'))
+  filename: (req, file, cb) => cb(null, Date.now() + '-' + Math.round(Math.random() * 1e9) + (ALL_EXT[file.mimetype] || AUDIO_FILE_EXT[fileExtOf(file.originalname)] || '.bin'))
 });
 const mediaUpload = multer({
   storage,
@@ -39,7 +43,9 @@ const imageUpload = multer({
 const audioUpload = multer({
   storage,
   limits: { fileSize: AUDIO_MAX },
-  fileFilter: (req, file, cb) => ALLOWED_AUDIO[file.mimetype] ? cb(null, true) : cb(new Error('Tipo de áudio não permitido. Use WEBM, MP4, MP3, OGG, M4A, WAV ou AAC.'))
+  fileFilter: (req, file, cb) => (ALLOWED_AUDIO[file.mimetype] || AUDIO_FILE_EXT[fileExtOf(file.originalname)])
+    ? cb(null, true)
+    : cb(new Error('Tipo de áudio não permitido. Use MP3, OGG, OPUS, M4A, WAV ou AAC.'))
 });
 // Arquivo: a extensão vem do nome original (validada na lista fechada);
 // o nome guardado no servidor é gerado, nunca o nome que veio do aparelho.
