@@ -1,7 +1,7 @@
 // TMX — frontend vanilla (sem build)
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-let me = null, socket = null, channels = [], dms = [], users = [], identities = [], current = null, pendingImage = null, pendingFile = null, pendingGoogleItems = [], unread = {};
+let me = null, socket = null, channels = [], dms = [], users = [], identities = [], current = null, pendingImage = null, pendingFile = null, pendingShared = null, pendingGoogleItems = [], unread = {};
 async function api(path, opts = {}) {
   const r = await fetch(path, { headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) }, ...opts });
   const data = await r.json().catch(() => ({}));
@@ -14,6 +14,9 @@ async function loadMe() {
   $('#me-name').textContent = '— ' + user.name;
   $('#admin-btn').classList.toggle('hidden', user.role !== 'admin');
   if (user.must_change_password) { $('#app').classList.add('hidden'); $('#must-change').classList.remove('hidden'); }
+  // Arquivo compartilhado de outro app (ex.: WhatsApp) pode já ter chegado
+  // ou chegar logo depois de abrir — confere agora e mais duas vezes.
+  checkShared(); setTimeout(checkShared, 1500); setTimeout(checkShared, 4000);
 }
 async function loadIdentities() {
   if (!me || me.role !== 'admin') return;
@@ -331,6 +334,25 @@ function reportScreenshot() {
 }
 window.addEventListener('tmx-screenshot', reportScreenshot);
 document.addEventListener('keyup', (e) => { if (e.key === 'PrintScreen') reportScreenshot(); });
+// Arquivo compartilhado de outro app (ex.: áudio do WhatsApp → TMX): o APK
+// já enviou o arquivo pro servidor e avisa aqui; ele fica pronto pra enviar
+// na conversa que a pessoa escolher, tocando em Enviar.
+function checkShared() {
+  try {
+    let d = window.__tmxShared || null;
+    if (!d && window.TmxShare && TmxShare.getShared) { const raw = TmxShare.getShared(); if (raw) d = JSON.parse(raw); }
+    if (!d) return;
+    window.__tmxShared = null;
+    if (d.error) { alert(d.error); return; }
+    pendingShared = d;
+    const bar = $('#file-bar');
+    const label = d.file_name || d.shared_name || (d.media_type === 'audio' ? 'Áudio compartilhado' : 'Arquivo compartilhado');
+    bar.innerHTML = `<span class="fb-name">📎 <b>${esc(label)}</b> <span class="muted">pronto pra enviar — escolha a conversa e toque em Enviar</span></span><button type="button" id="file-cancel">Cancelar</button>`;
+    bar.classList.remove('hidden');
+    $('#file-cancel').onclick = () => { pendingShared = null; bar.classList.add('hidden'); bar.innerHTML = ''; };
+  } catch (e) {}
+}
+window.addEventListener('tmx-shared', checkShared);
 // Aviso na tela para o admin quando alguém tira print.
 function showScreenshotToast(text) {
   const div = document.createElement('div');
@@ -723,7 +745,7 @@ $('#composer').onsubmit = async e => {
   e.preventDefault(); if (!current) return alert('Escolha um canal ou conversa');
   if (sending) return;
   const content = $('#msg-input').value;
-  if (!content.trim() && !pendingAudio && !pendingImage && !pendingFile && pendingGoogleItems.length === 0) return;
+  if (!content.trim() && !pendingAudio && !pendingImage && !pendingFile && !pendingShared && pendingGoogleItems.length === 0) return;
   sending = true;
   const sendBtn = $('#composer button[type="submit"]');
   if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = 'Enviando…'; }
@@ -752,6 +774,10 @@ $('#composer').onsubmit = async e => {
         attachments.push({ path: d.path, media_type: 'file', file_name: d.file_name, file_size: d.file_size });
       }
       pendingFile = null; const fb = $('#file-bar'); fb.classList.add('hidden'); fb.innerHTML = ''; $('#file-input').value = '';
+    }
+    if (pendingShared) {
+      attachments.push({ path: pendingShared.path, media_type: pendingShared.media_type, file_name: pendingShared.file_name, file_size: pendingShared.file_size });
+      pendingShared = null; const fb = $('#file-bar'); fb.classList.add('hidden'); fb.innerHTML = '';
     }
     for (const item of pendingGoogleItems) attachments.push({ path: item.path, media_type: item.media_type });
     pendingGoogleItems = [];
