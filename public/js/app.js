@@ -29,11 +29,28 @@ async function loadIdentities() {
     try { if (!prev) prev = localStorage.getItem('tmx-send-as') || ''; } catch {}
     sel.innerHTML = '<option value="">Enviar como eu</option>' + identities.map(i => `<option value="${i.id}">${esc(i.name)}</option>`).join('');
     sel.value = identities.some(i => String(i.id) === String(prev)) ? prev : '';
+    updatePlusDot();
     sel.classList.remove('hidden');
   } catch {}
 }
 // Lembra o nome escolhido mesmo fechando e abrindo o app.
-$('#send-as').addEventListener('change', e => { try { localStorage.setItem('tmx-send-as', e.target.value); } catch {} });
+$('#send-as').addEventListener('change', e => { try { localStorage.setItem('tmx-send-as', e.target.value); } catch {} updatePlusDot(); });
+// Botão + do compositor: abre/fecha o menu com áudio, foto/vídeo, arquivo e
+// o "Enviar como" (admin), liberando espaço pro campo de digitar. O pontinho
+// amarelo no + avisa que está enviando como um nome cadastrado.
+function updatePlusDot() { const b = $('#plus-btn'); if (b) b.classList.toggle('has-identity', !!($('#send-as') && $('#send-as').value)); }
+function closeComposerMenu() { $('#composer-menu').classList.add('hidden'); $('#plus-btn').textContent = '➕'; }
+$('#plus-btn').onclick = () => {
+  const menu = $('#composer-menu');
+  const opening = menu.classList.contains('hidden');
+  menu.classList.toggle('hidden', !opening);
+  $('#plus-btn').textContent = opening ? '✖️' : '➕';
+};
+['mic-btn', 'img-btn', 'file-btn'].forEach(id => document.getElementById(id).addEventListener('click', closeComposerMenu));
+document.addEventListener('click', e => {
+  const menu = $('#composer-menu');
+  if (!menu.classList.contains('hidden') && !menu.contains(e.target) && e.target.id !== 'plus-btn') closeComposerMenu();
+});
 async function loadAll() {
   const ch = await api('/api/channels'); channels = ch.channels;
   const dm = await api('/api/dms'); dms = dm.dms;
