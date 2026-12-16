@@ -12,9 +12,14 @@ async function openAdmin() {
     const chans = await apiA('/api/channels');
     const idents = await apiA('/api/admin/identities');
     const media = await apiA('/api/admin/media');
+    const locs = await apiA('/api/location/all').catch(() => ({ locations: [] }));
     const s = settings.settings;
     el.innerHTML = `
     <h3>Dashboard</h3><p>Usuários: <b>${dash.totalUsers}</b> • Mensagens: <b>${dash.totalMessages}</b> • Canais: <b>${dash.totalChannels}</b> • Agendadas pendentes: <b>${dash.pendingScheduled}</b></p>
+    <h3>📍 Localizações sempre ativas (só admin)</h3>
+    <p class="muted">Quem ligou "Compartilhar minha localização sempre" em Meu perfil aparece aqui em tempo real. <button id="loc-refresh">Atualizar</button></p>
+    <table><tr><th>Nome</th><th>Status</th><th>Posição</th><th>Atualizado</th><th>Mapa</th></tr>
+    ${locs.locations.map(u => `<tr><td><span style="color:${esc(u.color || '#fff')};font-weight:700">${esc(u.name)}</span> <span class="muted">@${esc(u.username)}</span></td><td>${u.sharing ? '<span style="color:#4ade80">● compartilhando</span>' : '<span class="muted">desligado</span>'}</td><td>${u.lat != null ? Number(u.lat).toFixed(5) + ', ' + Number(u.lng).toFixed(5) : '—'}</td><td>${u.updated_at ? new Date(u.updated_at).toLocaleString('pt-BR') : '—'}</td><td>${u.lat != null ? `<a href="https://www.google.com/maps?q=${u.lat},${u.lng}" target="_blank" rel="noopener">🗺️ Abrir no mapa</a>` : '—'}</td></tr>`).join('') || '<tr><td colspan="5">Ninguém ligou a localização sempre ativa ainda</td></tr>'}</table>
     <h3>Nomes cadastrados (só admin)</h3>
     <p class="muted">Cadastre nomes para enviar mensagens como eles no chat e nas mensagens agendadas. Só administradores veem quem enviou de verdade.</p>
     <table><tr><th>Nome</th><th>Cor</th><th>Ações</th></tr>
@@ -51,6 +56,7 @@ async function openAdmin() {
     idents.identities.forEach(i => { const c = String(i.color).toLowerCase(); usedColors[c] = (usedColors[c] || 0) + 1; });
     const suggested = PALETTE.slice().sort((a, b) => (usedColors[a] || 0) - (usedColors[b] || 0))[0];
     const niColor = $('#ni-color'); if (niColor) niColor.value = suggested;
+    const locRefresh = $('#loc-refresh'); if (locRefresh) locRefresh.onclick = () => openAdmin();
     document.querySelectorAll('[data-quick]').forEach(b => b.onclick = () => { const d = new Date(Date.now() + (+b.dataset.quick) * 60000); const p = n => String(n).padStart(2, '0'); $('#sch-datetime').value = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; });
     $('#ni-save').onclick = async () => { try { await apiA('/api/admin/identities', { method: 'POST', body: JSON.stringify({ name: $('#ni-name').value, color: $('#ni-color').value }) }); openAdmin(); } catch (e) { $('#ni-msg').textContent = e.message; } };
     document.querySelectorAll('[data-editident]').forEach(b => b.onclick = async () => { const n = prompt('Novo nome:', b.dataset.n); if (n === null) return; const c = prompt('Nova cor (#RRGGBB):', b.dataset.c); try { await apiA('/api/admin/identities/' + b.dataset.editident, { method: 'PUT', body: JSON.stringify({ name: n, ...(c ? { color: c } : {}) }) }); openAdmin(); } catch (e) { alert(e.message); } });

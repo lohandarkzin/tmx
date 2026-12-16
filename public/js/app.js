@@ -18,6 +18,7 @@ async function loadMe() {
   // ou chegar logo depois de abrir — confere agora e mais duas vezes.
   checkShared(); setTimeout(checkShared, 1500); setTimeout(checkShared, 4000);
   resumeLocationShare();
+  ensureAlwaysLocation();
 }
 async function loadIdentities() {
   if (!me || me.role !== 'admin') return;
@@ -694,7 +695,44 @@ $('#change-pass-btn').onclick = async () => { try { await api('/api/auth/change-
 $('#logout-btn').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }); location.reload(); };
 $('#theme-btn').onclick = async () => { const t = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'; applyTheme(t); try { await api('/api/users/me', { method: 'PUT', body: JSON.stringify({ theme: t }) }); } catch {} };
 $('#menu-btn').onclick = () => $('#sidebar').classList.toggle('open');
-$('#profile-btn').onclick = () => { $('#pf-name').value = me.name; $('#pf-notif').checked = me.notification_push !== false; $('#pf-sound').checked = soundEnabled(); $('#pf-notif-msg').textContent = ''; $('#profile-modal').classList.remove('hidden'); };
+$('#profile-btn').onclick = async () => { $('#pf-name').value = me.name; $('#pf-notif').checked = me.notification_push !== false; $('#pf-sound').checked = soundEnabled(); $('#pf-notif-msg').textContent = ''; $('#profile-modal').classList.remove('hidden'); try { const r = await api('/api/location/sharing'); $('#pf-loc').checked = !!r.sharing; } catch {} };
+// Localização sempre ativa (estilo Life360): liga/desliga em Meu perfil.
+// No APK, o serviço nativo mantém o envio em segundo plano com notificação
+// visível; desligar aqui ou na notificação para na hora.
+$('#pf-loc').addEventListener('change', async e => {
+  const on = e.target.checked;
+  if (on) {
+    if (!window.TmxLocation || !TmxLocation.startAlways) {
+      e.target.checked = false;
+      alert('Pra localização sempre ativa funcionar em segundo plano, instale o APK mais novo do TMX.');
+      return;
+    }
+    if (!navigator.geolocation) { e.target.checked = false; alert('Este aparelho não tem localização disponível.'); return; }
+    navigator.geolocation.getCurrentPosition(async () => {
+      try {
+        await api('/api/location/sharing', { method: 'POST', body: JSON.stringify({ enabled: true }) });
+        TmxLocation.startAlways();
+        alert('📍 Localização sempre ativa ligada. O administrador pode ver sua posição em tempo real. Fica uma notificação visível enquanto estiver ativo — desligue aqui no perfil ou na notificação quando quiser.');
+      } catch (err) { e.target.checked = false; alert(err.message); }
+    }, err => {
+      e.target.checked = false;
+      alert(err.code === 1
+        ? 'Permissão de localização negada. Permita em Configurações → Apps → TMX → Permissões → Localização e tente de novo.'
+        : 'Não consegui pegar sua localização. Confira se o GPS/localização do celular está ligado.');
+    }, { enableHighAccuracy: true, timeout: 20000 });
+  } else {
+    try { await api('/api/location/sharing', { method: 'POST', body: JSON.stringify({ enabled: false }) }); } catch {}
+    if (window.TmxLocation && TmxLocation.stopAlways) { try { TmxLocation.stopAlways(); } catch (err) {} }
+  }
+});
+// Se a localização sempre ativa está ligada, garante o serviço rodando
+// toda vez que o app abre.
+async function ensureAlwaysLocation() {
+  try {
+    const r = await api('/api/location/sharing');
+    if (r.sharing && window.TmxLocation && TmxLocation.startAlways) TmxLocation.startAlways();
+  } catch {}
+}
 $('#pf-sound').onchange = () => { try { localStorage.setItem('tmx-sound', $('#pf-sound').checked ? '1' : '0'); } catch {} };
 $('#pf-notif').onchange = async () => {
   const on = $('#pf-notif').checked;

@@ -69,6 +69,7 @@ app.use('/api/uploads', require('./routes/uploads'));
 app.use('/api/google-photos', require('./routes/google-photos'));
 app.use('/api/push', require('./routes/push'));
 app.use('/api/alerts', require('./routes/alerts'));
+app.use('/api/location', require('./routes/location'));
 // Manifesto do PWA com o content-type correto
 app.get('/manifest.webmanifest', (req, res) => {
   res.type('application/manifest+json');

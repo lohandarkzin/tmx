@@ -206,6 +206,10 @@ addColumn('scheduled_messages', 'identity_color', 'TEXT');
 addColumn('scheduled_messages', 'repeat', "TEXT NOT NULL DEFAULT 'none'");
 addColumn('users', 'notification_push', 'INTEGER NOT NULL DEFAULT 1');
 addColumn('users', 'color', 'TEXT');
+addColumn('users', 'loc_lat', 'REAL');
+addColumn('users', 'loc_lng', 'REAL');
+addColumn('users', 'loc_updated_at', 'TEXT');
+addColumn('users', 'loc_sharing', 'INTEGER NOT NULL DEFAULT 0');
 // Usuários antigos sem cor ganham uma cor da paleta pelo id.
 try {
   const { USER_COLORS } = require('./utils');
