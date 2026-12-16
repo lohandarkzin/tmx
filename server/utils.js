@@ -53,6 +53,8 @@ function publicMessage(m, viewer) {
     image_path: m.image_path,
     media_type: m.media_type || (m.image_path ? (/\.(mp4|webm|mov)$/i.test(m.image_path) ? 'video' : 'image') : null),
     file_name: m.file_name || null, file_size: m.file_size || null,
+    lat: m.lat ?? null, lng: m.lng ?? null,
+    location_updated_at: toISO(m.location_updated_at), location_ends_at: toISO(m.location_ends_at),
     image_view_once: !!m.image_view_once, viewed_by: viewedBy, viewed_at: toISO(m.viewed_at),
     created_at: toISO(m.created_at), edited_at: toISO(m.edited_at), deleted_at: toISO(m.deleted_at),
     isIdentity, identityName: m.identity_name || null, identityColor: m.identity_color || null,

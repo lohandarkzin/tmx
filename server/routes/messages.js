@@ -94,6 +94,72 @@ router.post('/', requireAuth, (req, res) => {
   res.status(201).json({ message: pub });
 });
 
+// Localização ao vivo: a pessoa toca em 📍 na conversa e compartilha a
+// própria posição por 1 hora (pode parar antes). Só quem está na conversa
+// vê. O celular pede permissão de localização — não dá pra pegar escondido.
+function validCoords(body) {
+  const lat = +body.lat, lng = +body.lng;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+  return { lat, lng };
+}
+
+// POST /api/messages/location — começa a compartilhar na conversa aberta.
+router.post('/location', requireAuth, (req, res) => {
+  const coords = validCoords(req.body);
+  if (!coords) return res.status(400).json({ error: 'Localização inválida' });
+  let identity;
+  try { identity = resolveIdentityForSend(req.user, req.body.identityId); }
+  catch (e) { return res.status(e.status || 400).json({ error: e.message }); }
+  let channel_id = null, dm_id = null;
+  if (req.body.channel_id) {
+    const ch = db.prepare('SELECT * FROM channels WHERE id=?').get(req.body.channel_id);
+    if (!ch || !canAccess(req.user, ch)) return res.status(403).json({ error: 'Sem acesso a este canal' });
+    channel_id = ch.id;
+  } else if (req.body.dm_id) {
+    const dm = db.prepare('SELECT * FROM dms WHERE id=?').get(req.body.dm_id);
+    if (!dm || (dm.user1_id !== req.user.id && dm.user2_id !== req.user.id)) return res.status(403).json({ error: 'Sem acesso a esta conversa' });
+    dm_id = dm.id;
+  } else return res.status(400).json({ error: 'Informe channel_id ou dm_id' });
+  const info = db.prepare(`INSERT INTO messages(channel_id,dm_id,user_id,content,identity_id,identity_name,identity_color,media_type,lat,lng,location_updated_at,location_ends_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,datetime('now'),datetime('now','+1 hour'))`)
+    .run(channel_id, dm_id, req.user.id, '', identity.identity_id, identity.identity_name, identity.identity_color, 'location', coords.lat, coords.lng);
+  markRead(req.user.id, channel_id ? 'c' + channel_id : 'd' + dm_id, info.lastInsertRowid);
+  if (identity.identity_id) logAdmin(req.user.id, 'send_as_identity', `${identity.identity_name} (localização msg ${info.lastInsertRowid})`);
+  const msg = db.prepare(`${MSG_SQL} AND m.id=?`).get(info.lastInsertRowid);
+  const pub = publicMessage(msg, req.user);
+  if (global.__tmxEmit) global.__tmxEmit(publicMessage(msg));
+  try { require('../push').notifyNewMessage(pub).catch(() => {}); } catch {}
+  res.status(201).json({ message: pub });
+});
+
+// POST /api/messages/:id/location — atualiza a posição (só quem compartilhou).
+router.post('/:id/location', requireAuth, (req, res) => {
+  const m = db.prepare('SELECT * FROM messages WHERE id=? AND deleted_at IS NULL').get(req.params.id);
+  if (!m || m.media_type !== 'location') return res.status(404).json({ error: 'Localização não encontrada' });
+  if (m.user_id !== req.user.id) return res.status(403).json({ error: 'Só quem compartilhou atualiza a localização' });
+  const coords = validCoords(req.body);
+  if (!coords) return res.status(400).json({ error: 'Localização inválida' });
+  const active = db.prepare("SELECT location_ends_at > datetime('now') AS active FROM messages WHERE id=?").get(m.id);
+  if (!active.active) return res.status(410).json({ error: 'Compartilhamento encerrado' });
+  db.prepare("UPDATE messages SET lat=?, lng=?, location_updated_at=datetime('now') WHERE id=?").run(coords.lat, coords.lng, m.id);
+  const updated = db.prepare(`${MSG_SQL} AND m.id=?`).get(m.id);
+  const pub = publicMessage(updated, req.user);
+  if (global.__tmxEmitLocation) global.__tmxEmitLocation(pub);
+  res.json({ message: pub });
+});
+
+// POST /api/messages/:id/location/stop — para de compartilhar agora.
+router.post('/:id/location/stop', requireAuth, (req, res) => {
+  const m = db.prepare('SELECT * FROM messages WHERE id=? AND deleted_at IS NULL').get(req.params.id);
+  if (!m || m.media_type !== 'location') return res.status(404).json({ error: 'Localização não encontrada' });
+  if (m.user_id !== req.user.id) return res.status(403).json({ error: 'Só quem compartilhou pode parar' });
+  db.prepare("UPDATE messages SET location_ends_at=datetime('now') WHERE id=?").run(m.id);
+  const updated = db.prepare(`${MSG_SQL} AND m.id=?`).get(m.id);
+  const pub = publicMessage(updated, req.user);
+  if (global.__tmxEmitLocation) global.__tmxEmitLocation(pub);
+  res.json({ message: pub });
+});
+
 // POST /api/messages/:id/reactions — reagir (ou tirar a reação, se já reagiu).
 // O admin pode reagir como um nome cadastrado (identityId); o usuário comum
 // só reage como ele mesmo. Tocar no mesmo emoji 2x tira a reação.

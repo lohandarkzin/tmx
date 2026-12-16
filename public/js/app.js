@@ -17,6 +17,7 @@ async function loadMe() {
   // Arquivo compartilhado de outro app (ex.: WhatsApp) pode já ter chegado
   // ou chegar logo depois de abrir — confere agora e mais duas vezes.
   checkShared(); setTimeout(checkShared, 1500); setTimeout(checkShared, 4000);
+  resumeLocationShare();
 }
 async function loadIdentities() {
   if (!me || me.role !== 'admin') return;
@@ -46,7 +47,7 @@ $('#plus-btn').onclick = () => {
   menu.classList.toggle('hidden', !opening);
   $('#plus-btn').textContent = opening ? '✖️' : '➕';
 };
-['mic-btn', 'img-btn', 'file-btn'].forEach(id => document.getElementById(id).addEventListener('click', closeComposerMenu));
+['mic-btn', 'img-btn', 'file-btn', 'loc-btn'].forEach(id => document.getElementById(id).addEventListener('click', closeComposerMenu));
 document.addEventListener('click', e => {
   const menu = $('#composer-menu');
   if (!menu.classList.contains('hidden') && !menu.contains(e.target) && e.target.id !== 'plus-btn') closeComposerMenu();
@@ -111,6 +112,15 @@ function fileCardHtml(m) {
   const name = m.file_name || (m.image_path || '').split('/').pop() || 'arquivo';
   return `<div class="file-card"><span class="fc-icon">${fileIcon(name)}</span><div class="fc-info"><div class="fc-name">${esc(name)}</div><div class="fc-size">${esc(fmtSize(m.file_size))}</div></div><a class="fc-dl" href="${esc(m.image_path)}?name=${encodeURIComponent(name)}" download="${esc(name)}">⬇️ Baixar</a></div>`;
 }
+// Cartão de localização ao vivo: posição atualiza sozinha enquanto a pessoa
+// compartilha (1 hora ou até parar). Tocar abre no mapa.
+function locationCardHtml(m) {
+  const ended = !m.location_ends_at || new Date(m.location_ends_at) <= new Date();
+  const updated = m.location_updated_at ? new Date(m.location_updated_at).toLocaleTimeString('pt-BR') : '';
+  const mapUrl = `https://www.google.com/maps?q=${m.lat},${m.lng}`;
+  const mine = me && m.user_id === me.id;
+  return `<div class="loc-card" data-loc="${m.id}"><div class="loc-title">📍 ${ended ? 'Localização encerrada' : '<span class="loc-live">●</span> Localização ao vivo'}</div><div class="loc-coords">${Number(m.lat).toFixed(5)}, ${Number(m.lng).toFixed(5)}</div><div class="loc-updated muted">${ended ? 'Última posição' : 'Atualizado'} às ${updated}</div><a class="loc-map" href="${mapUrl}" target="_blank" rel="noopener">🗺️ Abrir no mapa</a>${mine && !ended ? `<button type="button" class="loc-stop" data-loc-stop="${m.id}">Parar de compartilhar</button>` : ''}</div>`;
+}
 function addMessage(m, scroll = true) {
   if (document.querySelector(`.msg[data-id="${m.id}"]`)) return;
   // Som: toca quando chega mensagem de outra pessoa numa conversa que não
@@ -131,7 +141,9 @@ function addMessage(m, scroll = true) {
   const filename = m.image_path ? m.image_path.split('/').pop() : '';
   const dlBtn = (m.image_path && me.role === 'admin' && !isFile) ? ` <a class="dl" href="/api/uploads/download/${esc(filename)}" download>⬇️ Baixar ${isVideo ? 'vídeo' : isAudio ? 'áudio' : 'foto'}</a>` : '';
   let img = '';
-  if (m.image_path) {
+  if (m.media_type === 'location') {
+    img = locationCardHtml(m);
+  } else if (m.image_path) {
     if (isFile) {
       img = fileCardHtml(m);
     } else if (isAudio) {
@@ -370,6 +382,67 @@ function checkShared() {
   } catch (e) {}
 }
 window.addEventListener('tmx-shared', checkShared);
+// Localização ao vivo: tocar em 📍 no menu do + compartilha a própria
+// posição nesta conversa por 1 hora (o celular pede permissão). A posição
+// atualiza sozinha; dá pra parar no botão do cartão. Se fechar e abrir o
+// app dentro da hora, o compartilhamento continua.
+let locWatchId = null, locMessageId = null, locLastSent = 0;
+function locSendUpdate(lat, lng) {
+  const now = Date.now();
+  if (now - locLastSent < 8000) return;
+  locLastSent = now;
+  api(`/api/messages/${locMessageId}/location`, { method: 'POST', body: JSON.stringify({ lat, lng }) })
+    .catch(() => stopLocationShare(false));
+}
+function locStartWatch() {
+  if (!navigator.geolocation) return;
+  locWatchId = navigator.geolocation.watchPosition(
+    pos => locSendUpdate(pos.coords.latitude, pos.coords.longitude),
+    () => {}, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+}
+function stopLocationShare(notifyServer = true) {
+  if (locWatchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(locWatchId);
+  locWatchId = null;
+  const id = locMessageId; locMessageId = null;
+  try { localStorage.removeItem('tmx-loc-share'); } catch {}
+  if (notifyServer && id) api(`/api/messages/${id}/location/stop`, { method: 'POST', body: '{}' }).catch(() => {});
+}
+$('#loc-btn').onclick = () => {
+  if (!current) { alert('Escolha uma conversa primeiro.'); return; }
+  if (locMessageId) { alert('Você já está compartilhando sua localização. Para parar, toque em "Parar de compartilhar" no cartão.'); return; }
+  if (!navigator.geolocation) { alert('Este aparelho não tem localização disponível.'); return; }
+  navigator.geolocation.getCurrentPosition(async pos => {
+    try {
+      const body = { lat: pos.coords.latitude, lng: pos.coords.longitude, identityId: $('#send-as').value || undefined };
+      if (current.type === 'channel') body.channel_id = current.id; else body.dm_id = current.id;
+      const r = await api('/api/messages/location', { method: 'POST', body: JSON.stringify(body) });
+      locMessageId = r.message.id; locLastSent = Date.now();
+      try { localStorage.setItem('tmx-loc-share', JSON.stringify({ id: locMessageId, endsAt: r.message.location_ends_at })); } catch {}
+      addMessage(r.message);
+      locStartWatch();
+      alert('📍 Compartilhando sua localização ao vivo nesta conversa por 1 hora. Pra parar antes, toque em "Parar de compartilhar" no cartão.');
+    } catch (e) { alert(e.message); }
+  }, err => {
+    alert(err.code === 1
+      ? 'Permissão de localização negada. Permita em Configurações → Apps → TMX → Permissões → Localização e tente de novo.'
+      : 'Não consegui pegar sua localização. Confira se o GPS/localização do celular está ligado.');
+  }, { enableHighAccuracy: true, timeout: 20000 });
+};
+document.addEventListener('click', e => {
+  const btn = e.target.closest && e.target.closest('[data-loc-stop]');
+  if (btn && +btn.dataset.locStop === locMessageId) stopLocationShare(true);
+  else if (btn) api(`/api/messages/${btn.dataset.locStop}/location/stop`, { method: 'POST', body: '{}' }).catch(err => alert(err.message));
+});
+// Retoma o compartilhamento se o app foi fechado e reaberto dentro da hora.
+function resumeLocationShare() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('tmx-loc-share') || 'null');
+    if (!saved || locMessageId) return;
+    if (new Date(saved.endsAt) <= new Date()) { localStorage.removeItem('tmx-loc-share'); return; }
+    locMessageId = saved.id;
+    locStartWatch();
+  } catch {}
+}
 // Aviso na tela para o admin quando alguém tira print.
 function showScreenshotToast(text) {
   const div = document.createElement('div');
@@ -404,6 +477,16 @@ function connectSocket() {
   });
   socket.on('presence', () => loadAll().catch(() => {}));
   socket.on('screenshot_alert', d => { if (me && me.role === 'admin') showScreenshotToast(d.text); });
+  socket.on('location_update', d => {
+    const card = document.querySelector(`.loc-card[data-loc="${d.id}"]`);
+    if (!card) return;
+    const ended = !d.location_ends_at || new Date(d.location_ends_at) <= new Date();
+    card.querySelector('.loc-title').innerHTML = ended ? '📍 Localização encerrada' : '<span class="loc-live">●</span> Localização ao vivo';
+    card.querySelector('.loc-coords').textContent = `${Number(d.lat).toFixed(5)}, ${Number(d.lng).toFixed(5)}`;
+    card.querySelector('.loc-updated').textContent = `${ended ? 'Última posição' : 'Atualizado'} às ${new Date(d.location_updated_at).toLocaleTimeString('pt-BR')}`;
+    card.querySelector('.loc-map').href = `https://www.google.com/maps?q=${d.lat},${d.lng}`;
+    if (ended) card.querySelector('[data-loc-stop]')?.remove();
+  });
   setInterval(() => socket.emit('heartbeat'), 30000);
   // Segurança: busca rápida a cada 5s pelas mensagens novas da conversa aberta,
   // para elas aparecerem sozinhas mesmo se o socket cair ou falhar.
@@ -734,6 +817,7 @@ function replySnippet(r) {
   if (r.media_type === 'video') return '🎬 Vídeo';
   if (r.media_type === 'image') return '📷 Foto';
   if (r.media_type === 'audio') return '🎤 Áudio';
+  if (r.media_type === 'location') return '📍 Localização';
   if (r.media_type === 'file') return '📎 ' + (r.file_name || 'Arquivo');
   return 'Mensagem';
 }

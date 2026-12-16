@@ -103,6 +103,17 @@ function initSocket(server) {
       if (s) s.emit('message_updated', forSocket(msg, s));
     }
   };
+  // Localização ao vivo: avisa quem está vendo a conversa que a posição
+  // mudou (ou que o compartilhamento acabou).
+  global.__tmxEmitLocation = (msg) => {
+    if (!io) return;
+    const room = msg.channel_id ? 'channel:' + msg.channel_id : msg.dm_id ? 'dm:' + msg.dm_id : null;
+    if (!room) return;
+    io.to(room).emit('location_update', {
+      id: msg.id, lat: msg.lat, lng: msg.lng,
+      location_updated_at: msg.location_updated_at, location_ends_at: msg.location_ends_at,
+    });
+  };
   return io;
 }
 function getIo() { return io; }
