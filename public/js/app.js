@@ -386,7 +386,7 @@ window.addEventListener('tmx-shared', checkShared);
 // posição nesta conversa por 1 hora (o celular pede permissão). A posição
 // atualiza sozinha; dá pra parar no botão do cartão. Se fechar e abrir o
 // app dentro da hora, o compartilhamento continua.
-let locWatchId = null, locMessageId = null, locLastSent = 0;
+let locWatchId = null, locMessageId = null, locLastSent = 0, locEndsAt = null;
 function locSendUpdate(lat, lng) {
   const now = Date.now();
   if (now - locLastSent < 8000) return;
@@ -395,6 +395,11 @@ function locSendUpdate(lat, lng) {
     .catch(() => stopLocationShare(false));
 }
 function locStartWatch() {
+  // No APK, quem mantém a posição atualizando em segundo plano (app
+  // minimizado, tela apagada) é o serviço nativo, com notificação visível.
+  if (window.TmxLocation && TmxLocation.start) {
+    try { TmxLocation.start(locMessageId, new Date(locEndsAt).getTime()); return; } catch (e) {}
+  }
   if (!navigator.geolocation) return;
   locWatchId = navigator.geolocation.watchPosition(
     pos => locSendUpdate(pos.coords.latitude, pos.coords.longitude),
@@ -403,6 +408,7 @@ function locStartWatch() {
 function stopLocationShare(notifyServer = true) {
   if (locWatchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(locWatchId);
   locWatchId = null;
+  if (window.TmxLocation && TmxLocation.stop) { try { TmxLocation.stop(); } catch (e) {} }
   const id = locMessageId; locMessageId = null;
   try { localStorage.removeItem('tmx-loc-share'); } catch {}
   if (notifyServer && id) api(`/api/messages/${id}/location/stop`, { method: 'POST', body: '{}' }).catch(() => {});
@@ -416,11 +422,11 @@ $('#loc-btn').onclick = () => {
       const body = { lat: pos.coords.latitude, lng: pos.coords.longitude, identityId: $('#send-as').value || undefined };
       if (current.type === 'channel') body.channel_id = current.id; else body.dm_id = current.id;
       const r = await api('/api/messages/location', { method: 'POST', body: JSON.stringify(body) });
-      locMessageId = r.message.id; locLastSent = Date.now();
+      locMessageId = r.message.id; locLastSent = Date.now(); locEndsAt = r.message.location_ends_at;
       try { localStorage.setItem('tmx-loc-share', JSON.stringify({ id: locMessageId, endsAt: r.message.location_ends_at })); } catch {}
       addMessage(r.message);
       locStartWatch();
-      alert('📍 Compartilhando sua localização ao vivo nesta conversa por 1 hora. Pra parar antes, toque em "Parar de compartilhar" no cartão.');
+      alert('📍 Compartilhando sua localização ao vivo nesta conversa por 1 hora, mesmo com o app minimizado. Fica uma notificação visível enquanto compartilha. Pra parar antes, toque em "Parar" na notificação ou em "Parar de compartilhar" no cartão.');
     } catch (e) { alert(e.message); }
   }, err => {
     alert(err.code === 1
@@ -439,7 +445,7 @@ function resumeLocationShare() {
     const saved = JSON.parse(localStorage.getItem('tmx-loc-share') || 'null');
     if (!saved || locMessageId) return;
     if (new Date(saved.endsAt) <= new Date()) { localStorage.removeItem('tmx-loc-share'); return; }
-    locMessageId = saved.id;
+    locMessageId = saved.id; locEndsAt = saved.endsAt;
     locStartWatch();
   } catch {}
 }
