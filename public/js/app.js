@@ -684,9 +684,64 @@ $('#download-btn').onclick = installApp;
 setupInstallPrompt();
 // auth
 function showAuth() { $('#auth-screen').classList.remove('hidden'); $('#app').classList.add('hidden'); }
+// Senha para abrir o aplicativo (trava local deste aparelho).
+async function lockHash(pass, salt) {
+  const data = new TextEncoder().encode(salt + ':' + pass);
+  const buf = await crypto.subtle.digest('SHA-256', data);
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+function getAppLock() { try { return JSON.parse(localStorage.getItem('tmx-app-lock')); } catch { return null; } }
+async function checkAppLock() {
+  const lock = getAppLock();
+  if (!lock) return;
+  $('#lock-screen').classList.remove('hidden');
+  $('#lock-pass').focus();
+  await new Promise(resolve => {
+    const tryUnlock = async () => {
+      const h = await lockHash($('#lock-pass').value, lock.salt);
+      if (h === lock.hash) { $('#lock-screen').classList.add('hidden'); $('#lock-pass').value = ''; resolve(); }
+      else { $('#lock-err').textContent = 'Senha incorreta.'; $('#lock-pass').select(); }
+    };
+    $('#lock-enter').onclick = tryUnlock;
+    $('#lock-pass').onkeydown = e => { if (e.key === 'Enter') tryUnlock(); };
+    $('#lock-forgot').onclick = async () => {
+      if (!confirm('Sem a senha do aplicativo, o único jeito é sair da conta e entrar de novo com a senha da sua conta. Sair agora?')) return;
+      localStorage.removeItem('tmx-app-lock');
+      try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
+      location.reload();
+    };
+  });
+}
+function refreshLockStatus() {
+  const lock = getAppLock();
+  $('#pf-lock-status').textContent = lock ? '✅ Senha do aplicativo ativada neste aparelho.' : 'Senha do aplicativo desativada.';
+  $('#pf-lock-save').textContent = lock ? 'Alterar senha do aplicativo' : 'Ativar senha do aplicativo';
+  $('#pf-lock-remove').classList.toggle('hidden', !lock);
+  $('#pf-lock-current').classList.toggle('hidden', !lock);
+  $('#pf-lock-msg').textContent = '';
+}
+$('#pf-lock-save').onclick = async () => {
+  const lock = getAppLock();
+  const nova = $('#pf-lock-new').value;
+  if (nova.length < 4) { $('#pf-lock-msg').textContent = 'A senha precisa ter pelo menos 4 caracteres.'; return; }
+  if (lock && await lockHash($('#pf-lock-current').value, lock.salt) !== lock.hash) { $('#pf-lock-msg').textContent = 'Senha atual do aplicativo incorreta.'; return; }
+  const salt = [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
+  localStorage.setItem('tmx-app-lock', JSON.stringify({ salt, hash: await lockHash(nova, salt) }));
+  $('#pf-lock-new').value = ''; $('#pf-lock-current').value = '';
+  refreshLockStatus();
+  $('#pf-lock-msg').textContent = 'Pronto! Da próxima vez que abrir o TMX neste aparelho, vai pedir essa senha.';
+};
+$('#pf-lock-remove').onclick = async () => {
+  const lock = getAppLock(); if (!lock) return;
+  if (await lockHash($('#pf-lock-current').value, lock.salt) !== lock.hash) { $('#pf-lock-msg').textContent = 'Senha atual do aplicativo incorreta.'; return; }
+  localStorage.removeItem('tmx-app-lock');
+  $('#pf-lock-current').value = ''; $('#pf-lock-new').value = '';
+  refreshLockStatus();
+  $('#pf-lock-msg').textContent = 'Senha do aplicativo removida.';
+};
 async function boot() {
   try {
-    await loadMe(); $('#auth-screen').classList.add('hidden'); $('#app').classList.remove('hidden'); await loadAll(); connectSocket(); setupPWA(); setupFcmPush(); if (channels[0]) openChat('channel', channels[0].id);
+    await loadMe(); await checkAppLock(); $('#auth-screen').classList.add('hidden'); $('#app').classList.remove('hidden'); await loadAll(); connectSocket(); setupPWA(); setupFcmPush(); if (channels[0]) openChat('channel', channels[0].id);
   }
   catch { showAuth(); }
 }
@@ -695,7 +750,7 @@ $('#change-pass-btn').onclick = async () => { try { await api('/api/auth/change-
 $('#logout-btn').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }); location.reload(); };
 $('#theme-btn').onclick = async () => { const t = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'; applyTheme(t); try { await api('/api/users/me', { method: 'PUT', body: JSON.stringify({ theme: t }) }); } catch {} };
 $('#menu-btn').onclick = () => $('#sidebar').classList.toggle('open');
-$('#profile-btn').onclick = async () => { $('#pf-name').value = me.name; $('#pf-notif').checked = me.notification_push !== false; $('#pf-sound').checked = soundEnabled(); $('#pf-notif-msg').textContent = ''; $('#profile-modal').classList.remove('hidden'); try { const r = await api('/api/location/sharing'); $('#pf-loc').checked = !!r.sharing; } catch {} };
+$('#profile-btn').onclick = async () => { $('#pf-name').value = me.name; $('#pf-notif').checked = me.notification_push !== false; $('#pf-sound').checked = soundEnabled(); $('#pf-notif-msg').textContent = ''; $('#profile-modal').classList.remove('hidden'); refreshLockStatus(); try { const r = await api('/api/location/sharing'); $('#pf-loc').checked = !!r.sharing; } catch {} };
 // Localização sempre ativa (estilo Life360): liga/desliga em Meu perfil.
 // No APK, o serviço nativo mantém o envio em segundo plano com notificação
 // visível; desligar aqui ou na notificação para na hora.
