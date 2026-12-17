@@ -761,8 +761,8 @@ $('#pf-avatar-file').onchange = async e => { const f = e.target.files[0]; if (!f
 $('#img-btn').onclick = () => $('#img-input').click();
 $('#mic-btn').onclick = () => toggleRecording();
 function revokePreviewVideo() { const v = $('#preview-video'); if (v.src && v.src.startsWith('blob:')) URL.revokeObjectURL(v.src); }
-$('#img-input').onchange = e => {
-  const f = e.target.files[0]; if (!f) return; pendingImage = f;
+function setPendingImage(f) {
+  if (!f) return; pendingImage = f;
   // Vídeo: usa URL de objeto em vez de ler o arquivo inteiro na memória
   // (um vídeo de 120 MB viraria ~160 MB em base64 e travaria o celular).
   if (f.type.startsWith('video/')) {
@@ -775,7 +775,34 @@ $('#img-input').onchange = e => {
   const rd = new FileReader();
   rd.onload = () => { $('#preview-img').src = rd.result; $('#preview-img').classList.remove('hidden'); $('#preview-video').classList.add('hidden'); $('#preview').classList.remove('hidden'); };
   rd.readAsDataURL(f);
-};
+}
+$('#img-input').onchange = e => setPendingImage(e.target.files[0]);
+// Colar foto/print: Ctrl+V no computador ou colar pelo teclado do celular.
+// A foto colada aparece na prévia, igual escolher pela galeria.
+document.addEventListener('paste', e => {
+  const t = e.target;
+  if (t && t.id !== 'msg-input' && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+  const items = (e.clipboardData && e.clipboardData.items) || [];
+  for (const item of items) {
+    if (item.type && item.type.startsWith('image/')) {
+      const f = item.getAsFile();
+      if (f) { e.preventDefault(); setPendingImage(f); $('#msg-input').focus(); }
+      return;
+    }
+  }
+});
+// No APK, o teclado do Android entrega a imagem colada pelo app, que
+// repassa pra página neste evento.
+window.addEventListener('tmx-paste-image', async () => {
+  try {
+    const dataUrl = window.__tmxPastedImage; window.__tmxPastedImage = null;
+    if (!dataUrl) return;
+    const blob = await (await fetch(dataUrl)).blob();
+    const ext = (blob.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+    setPendingImage(new File([blob], 'print.' + ext, { type: blob.type }));
+    $('#msg-input').focus();
+  } catch (e) {}
+});
 $('#preview-cancel').onclick = () => { pendingImage = null; pendingGoogleItems = []; $('#preview').classList.add('hidden'); revokePreviewVideo(); $('#preview-video').classList.add('hidden'); $('#preview-video').removeAttribute('src'); $('#img-input').value = ''; };
 // Enviar arquivo: botão 📎 escolhe o arquivo, mostra a barrinha com nome e
 // tamanho, e o envio acontece junto com a mensagem (texto vai de legenda).
