@@ -33,6 +33,7 @@ async function loadIdentities() {
     sel.value = identities.some(i => String(i.id) === String(prev)) ? prev : '';
     updatePlusDot();
     sel.classList.remove('hidden');
+    const pickItem = $('#loc-pick-item'); if (pickItem) pickItem.classList.remove('hidden');
   } catch {}
 }
 // Lembra o nome escolhido mesmo fechando e abrindo o app.
@@ -48,7 +49,7 @@ $('#plus-btn').onclick = () => {
   menu.classList.toggle('hidden', !opening);
   $('#plus-btn').textContent = opening ? '✖️' : '➕';
 };
-['mic-btn', 'img-btn', 'file-btn', 'loc-btn'].forEach(id => document.getElementById(id).addEventListener('click', closeComposerMenu));
+['mic-btn', 'img-btn', 'file-btn', 'loc-btn', 'loc-pick-btn'].forEach(id => document.getElementById(id).addEventListener('click', closeComposerMenu));
 document.addEventListener('click', e => {
   const menu = $('#composer-menu');
   if (!menu.classList.contains('hidden') && !menu.contains(e.target) && e.target.id !== 'plus-btn') closeComposerMenu();
@@ -434,6 +435,56 @@ $('#loc-btn').onclick = () => {
       ? 'Permissão de localização negada. Permita em Configurações → Apps → TMX → Permissões → Localização e tente de novo.'
       : 'Não consegui pegar sua localização. Confira se o GPS/localização do celular está ligado.');
   }, { enableHighAccuracy: true, timeout: 20000 });
+};
+// Admin: enviar localização escolhida no mapa, com o nome de alguém,
+// como se a pessoa estivesse naquele lugar.
+let locPickMap = null, locPickMarker = null, locPickPoint = null;
+function setLocPickPoint(lat, lng) {
+  locPickPoint = { lat, lng };
+  if (locPickMarker) locPickMarker.setLatLng([lat, lng]);
+  else if (locPickMap) locPickMarker = L.marker([lat, lng]).addTo(locPickMap);
+  $('#loc-pick-coords').textContent = '📍 Ponto marcado: ' + lat.toFixed(6) + ', ' + lng.toFixed(6);
+}
+$('#loc-pick-btn').onclick = () => {
+  if (!current) { alert('Escolha uma conversa primeiro.'); return; }
+  const sel = $('#loc-pick-name');
+  sel.innerHTML = '<option value="">Enviar como eu</option>' + identities.map(i => `<option value="${i.id}">${esc(i.name)}</option>`).join('');
+  sel.value = $('#send-as').value || '';
+  $('#loc-pick-msg').textContent = '';
+  $('#loc-pick-modal').classList.remove('hidden');
+  setTimeout(() => {
+    if (!locPickMap && window.L) {
+      locPickMap = L.map('loc-pick-map').setView([-1.3619, -48.3436], 13);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(locPickMap);
+      locPickMap.on('click', e => setLocPickPoint(e.latlng.lat, e.latlng.lng));
+    }
+    if (locPickMap) locPickMap.invalidateSize();
+  }, 60);
+};
+$('#loc-pick-search-btn').onclick = async () => {
+  const q = $('#loc-pick-search').value.trim();
+  if (!q) return;
+  $('#loc-pick-msg').textContent = 'Buscando…';
+  try {
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q));
+    const d = await r.json();
+    if (!d.length) { $('#loc-pick-msg').textContent = 'Lugar não encontrado. Tente com a cidade junto ou toque no mapa.'; return; }
+    const lat = parseFloat(d[0].lat), lng = parseFloat(d[0].lon);
+    if (locPickMap) locPickMap.setView([lat, lng], 16);
+    setLocPickPoint(lat, lng);
+    $('#loc-pick-msg').textContent = d[0].display_name;
+  } catch { $('#loc-pick-msg').textContent = 'Não consegui buscar agora. Toque no mapa pra marcar.'; }
+};
+$('#loc-pick-close').onclick = () => $('#loc-pick-modal').classList.add('hidden');
+$('#loc-pick-send').onclick = async () => {
+  if (!locPickPoint) { $('#loc-pick-msg').textContent = 'Marque um ponto no mapa primeiro.'; return; }
+  try {
+    const body = { lat: locPickPoint.lat, lng: locPickPoint.lng, identityId: $('#loc-pick-name').value || undefined };
+    if (current.type === 'channel') body.channel_id = current.id; else body.dm_id = current.id;
+    const r = await api('/api/messages/location', { method: 'POST', body: JSON.stringify(body) });
+    addMessage(r.message);
+    $('#loc-pick-modal').classList.add('hidden');
+  } catch (e) { $('#loc-pick-msg').textContent = e.message; }
 };
 document.addEventListener('click', e => {
   const btn = e.target.closest && e.target.closest('[data-loc-stop]');
