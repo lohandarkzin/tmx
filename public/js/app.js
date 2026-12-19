@@ -9,6 +9,66 @@ async function api(path, opts = {}) {
   return data;
 }
 function applyTheme(t) { document.documentElement.setAttribute('data-theme', t || 'dark'); }
+// Sistema de temas: cada pessoa escolhe o tema do seu TMX (Meu perfil →
+// 🎨 Tema). Fica salvo neste aparelho.
+const TMX_THEMES = {
+  'Roxo': { '--bg': '#0a0a14', '--bg2': '#171226', '--card': '#171226', '--text': '#f3efff', '--muted': '#a89ec7', '--accent': '#7c3aed', '--accent2': '#9333ea', '--border': '#2e2350', '--msg': '#241b3a' },
+  'Azul': { '--bg': '#0a0f1e', '--bg2': '#12203d', '--card': '#12203d', '--text': '#eef4ff', '--muted': '#9db4d8', '--accent': '#2563eb', '--accent2': '#3b82f6', '--border': '#1e3a5f', '--msg': '#16294d' },
+  'Verde': { '--bg': '#07130d', '--bg2': '#0f2418', '--card': '#0f2418', '--text': '#ecfdf3', '--muted': '#9fc7ae', '--accent': '#16a34a', '--accent2': '#22c55e', '--border': '#1c4630', '--msg': '#14301f' },
+  'Vermelho': { '--bg': '#160a0a', '--bg2': '#2a1212', '--card': '#2a1212', '--text': '#fff1f1', '--muted': '#d8a7a7', '--accent': '#dc2626', '--accent2': '#ef4444', '--border': '#4d1f1f', '--msg': '#381818' },
+  'Rosa': { '--bg': '#170a14', '--bg2': '#2b1224', '--card': '#2b1224', '--text': '#fff0f7', '--muted': '#d8a7c4', '--accent': '#db2777', '--accent2': '#ec4899', '--border': '#4d2040', '--msg': '#3a1830' },
+  'Laranja': { '--bg': '#170f07', '--bg2': '#2b1c0e', '--card': '#2b1c0e', '--text': '#fff7ed', '--muted': '#d8bfa7', '--accent': '#ea580c', '--accent2': '#f97316', '--border': '#4d3016', '--msg': '#3a2412' },
+  'Preto': { '--bg': '#000000', '--bg2': '#111111', '--card': '#111111', '--text': '#fafafa', '--muted': '#a3a3a3', '--accent': '#525252', '--accent2': '#737373', '--border': '#262626', '--msg': '#1a1a1a' },
+  'Claro': { '--bg': '#f4f4f8', '--bg2': '#ffffff', '--card': '#ffffff', '--text': '#171226', '--muted': '#5b5470', '--accent': '#7c3aed', '--accent2': '#9333ea', '--border': '#ddd6f3', '--msg': '#ece7fa' },
+};
+function shade(hex, amt) {
+  const n = parseInt(hex.slice(1), 16);
+  let r = (n >> 16) + amt, g = ((n >> 8) & 255) + amt, b = (n & 255) + amt;
+  r = Math.max(0, Math.min(255, r)); g = Math.max(0, Math.min(255, g)); b = Math.max(0, Math.min(255, b));
+  return '#' + ((r << 16) | (g << 8) | b).toString(16).padStart(6, '0');
+}
+function customThemeVars(accent, bg) {
+  const n = parseInt(bg.slice(1), 16);
+  const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  const dir = lum > 0.5 ? -1 : 1;
+  return {
+    '--bg': bg, '--bg2': shade(bg, 14 * dir), '--card': shade(bg, 14 * dir),
+    '--text': lum > 0.5 ? '#171226' : '#f5f5fa', '--muted': lum > 0.5 ? '#5b5470' : '#a8a8b8',
+    '--accent': accent, '--accent2': shade(accent, 24), '--border': shade(bg, 34 * dir), '--msg': shade(bg, 24 * dir),
+  };
+}
+function applyThemeVars(vars) {
+  for (const [k, v] of Object.entries(vars)) document.documentElement.style.setProperty(k, v);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta && vars['--accent']) meta.setAttribute('content', vars['--accent']);
+}
+function setThemeChoice(name, vars) {
+  applyThemeVars(vars);
+  try { localStorage.setItem('tmx-theme-choice', JSON.stringify({ name, vars })); } catch {}
+  document.querySelectorAll('#pf-themes button').forEach(b => b.style.outline = b.dataset.theme === name ? '2px solid #fff' : '');
+}
+function restoreThemeChoice() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('tmx-theme-choice') || 'null');
+    if (saved && saved.vars) applyThemeVars(saved.vars);
+  } catch {}
+}
+restoreThemeChoice();
+function renderThemeButtons() {
+  const box = $('#pf-themes'); if (!box) return;
+  let currentName = '';
+  try { currentName = (JSON.parse(localStorage.getItem('tmx-theme-choice') || 'null') || {}).name || 'Roxo'; } catch {}
+  box.innerHTML = '';
+  for (const [name, vars] of Object.entries(TMX_THEMES)) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.dataset.theme = name;
+    b.innerHTML = '<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:' + vars['--accent'] + ';margin-right:6px;vertical-align:-1px"></span>' + name;
+    b.style.background = vars['--msg']; b.style.color = vars['--text'];
+    if (name === currentName) b.style.outline = '2px solid #fff';
+    b.onclick = () => { setThemeChoice(name, vars); $('#pf-theme-msg').textContent = 'Tema ' + name + ' aplicado.'; };
+    box.appendChild(b);
+  }
+}
 async function loadMe() {
   const { user } = await api('/api/auth/me'); me = user; applyTheme(user.theme);
   $('#me-name').textContent = '— ' + user.name;
@@ -799,9 +859,20 @@ async function boot() {
 $('#login-form').onsubmit = async e => { e.preventDefault(); try { await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ login: $('#login-id').value, password: $('#login-pass').value }) }); boot(); } catch (err) { $('#login-err').textContent = err.message; } };
 $('#change-pass-btn').onclick = async () => { try { await api('/api/auth/change-password', { method: 'POST', body: JSON.stringify({ newPassword: $('#new-pass').value }) }); location.reload(); } catch (e) { $('#change-err').textContent = e.message; } };
 $('#logout-btn').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }); location.reload(); };
-$('#theme-btn').onclick = async () => { const t = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'; applyTheme(t); try { await api('/api/users/me', { method: 'PUT', body: JSON.stringify({ theme: t }) }); } catch {} };
+$('#theme-btn').onclick = () => {
+  const names = Object.keys(TMX_THEMES);
+  let cur = 'Roxo';
+  try { cur = (JSON.parse(localStorage.getItem('tmx-theme-choice') || 'null') || {}).name || 'Roxo'; } catch {}
+  const next = names[(names.indexOf(cur) + 1) % names.length];
+  setThemeChoice(next, TMX_THEMES[next]);
+};
+$('#pf-theme-custom').onclick = () => {
+  const accent = $('#pf-theme-accent').value, bg = $('#pf-theme-bg').value;
+  setThemeChoice('Minhas cores', customThemeVars(accent, bg));
+  $('#pf-theme-msg').textContent = 'Suas cores foram aplicadas.';
+};
 $('#menu-btn').onclick = () => $('#sidebar').classList.toggle('open');
-$('#profile-btn').onclick = async () => { $('#pf-name').value = me.name; $('#pf-notif').checked = me.notification_push !== false; $('#pf-sound').checked = soundEnabled(); $('#pf-notif-msg').textContent = ''; $('#profile-modal').classList.remove('hidden'); refreshLockStatus(); try { const r = await api('/api/location/sharing'); $('#pf-loc').checked = !!r.sharing; } catch {} };
+$('#profile-btn').onclick = async () => { $('#pf-name').value = me.name; $('#pf-notif').checked = me.notification_push !== false; $('#pf-sound').checked = soundEnabled(); $('#pf-notif-msg').textContent = ''; $('#profile-modal').classList.remove('hidden'); refreshLockStatus(); renderThemeButtons(); try { const r = await api('/api/location/sharing'); $('#pf-loc').checked = !!r.sharing; } catch {} };
 // Localização sempre ativa (estilo Life360): liga/desliga em Meu perfil.
 // No APK, o serviço nativo mantém o envio em segundo plano com notificação
 // visível; desligar aqui ou na notificação para na hora.
