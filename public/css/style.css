@@ -85,15 +85,6 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 .cl-del{flex:0 0 auto;background:#dc2626;color:#fff;padding:10px 12px;font-size:14px}
 .cl-section{margin-top:18px;border-top:1px solid var(--border);padding-top:12px}
 .cl-section h3{margin:0 0 8px}
-.cl-req{background:var(--msg);border:1px solid var(--border);border-radius:12px;padding:12px;margin:8px 0}
-.cl-req .cl-title{font-weight:700;overflow-wrap:anywhere}
-.cl-req .cl-desc{font-size:13px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere;white-space:pre-wrap}
-.cl-status{font-size:12px;font-weight:700;border-radius:20px;padding:2px 9px;margin-left:6px;white-space:nowrap}
-.cl-status.pending{background:#f59e0b;color:#1a1205}
-.cl-status.approved{background:#22c55e;color:#04150a}
-.cl-status.rejected{background:#ef4444;color:#fff}
-.cl-actions{display:flex;gap:8px;margin-top:10px}
-.cl-actions button{flex:1;padding:12px;font-size:15px;font-weight:700}
-.cl-actions .cl-reject{background:#dc2626}
+
 .cl-form button{width:100%;padding:12px;font-size:15px;font-weight:700;margin-top:6px}
 #checklist-content select{font-size:16px;padding:12px}

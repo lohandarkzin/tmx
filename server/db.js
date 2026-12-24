@@ -176,11 +176,13 @@ CREATE TABLE IF NOT EXISTS message_reactions(
   PRIMARY KEY(message_id, reactor_key, emoji)
 );
 CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages(channel_id, created_at);
--- Checklist: tarefas iguais para todos os usuários (admin cria/exclui),
--- cada pessoa marca as suas como feitas; usuário pode pedir tarefa nova
--- para análise do admin (aprovar vira tarefa para todos).
+-- Checklist: tarefas PESSOAIS — cada usuário cria as suas, só vê as suas
+-- e marca como feitas; o admin pode ver/marcar/desmarcar/excluir/adicionar
+-- na lista de qualquer pessoa. (checklist_requests é da versão anterior,
+-- quando havia pedido de tarefa para análise; fica sem uso, sem apagar.)
 CREATE TABLE IF NOT EXISTS checklist_tasks(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -237,6 +239,35 @@ addColumn('users', 'loc_lat', 'REAL');
 addColumn('users', 'loc_lng', 'REAL');
 addColumn('users', 'loc_updated_at', 'TEXT');
 addColumn('users', 'loc_sharing', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('checklist_tasks', 'user_id', 'INTEGER REFERENCES users(id) ON DELETE CASCADE');
+// Migração do checklist para tarefas pessoais: tarefas antigas eram
+// globais (user_id NULL, iguais para todos). Cada uma vira uma cópia
+// pessoal para cada usuário existente, preservando quem já tinha marcado
+// como feita, e a original global é apagada. Roda só enquanto existir
+// tarefa com user_id NULL — depois da primeira vez, não duplica de novo.
+try {
+  const legacy = db.prepare('SELECT * FROM checklist_tasks WHERE user_id IS NULL ORDER BY id').all();
+  const allUsers = db.prepare('SELECT id FROM users ORDER BY id').all();
+  if (legacy.length && allUsers.length) {
+    const insTask = db.prepare('INSERT INTO checklist_tasks(user_id,title,description,created_by,created_at) VALUES(?,?,?,?,?)');
+    const getDone = db.prepare('SELECT * FROM checklist_done WHERE task_id=? AND user_id=?');
+    const insDone = db.prepare('INSERT INTO checklist_done(task_id,user_id,done_at,done_by) VALUES(?,?,?,?)');
+    const delTask = db.prepare('DELETE FROM checklist_tasks WHERE id=?');
+    db.exec('BEGIN');
+    try {
+      for (const t of legacy) {
+        for (const u of allUsers) {
+          const info = insTask.run(u.id, t.title, t.description || '', t.created_by, t.created_at);
+          const done = getDone.get(t.id, u.id);
+          if (done) insDone.run(info.lastInsertRowid, u.id, done.done_at, done.done_by);
+        }
+        delTask.run(t.id); // cascade apaga as marcações da tarefa global
+      }
+      db.exec('COMMIT');
+      console.log(`[TMX] checklist: ${legacy.length} tarefa(s) global(is) viraram cópias pessoais de ${allUsers.length} usuário(s)`);
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+  }
+} catch (e) { console.error('[TMX] migração checklist pessoal:', e.message); }
 // Usuários antigos sem cor ganham uma cor da paleta pelo id.
 try {
   const { USER_COLORS } = require('./utils');

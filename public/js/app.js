@@ -1152,12 +1152,11 @@ $('#composer').onsubmit = async e => {
 };
 $('#search-btn').onclick = async () => { const q = $('#search-input').value; if (!q) return; const r = await api('/api/search?q=' + encodeURIComponent(q)); $('#search-results').innerHTML = `<b>Usuários:</b> ${r.users.map(u => esc(u.name)).join(', ') || '—'}<br><b>Canais:</b> ${r.channels.map(c => esc(c.name)).join(', ') || '—'}<br><b>Mensagens:</b> ${r.messages.map(m => esc(m.content.slice(0, 60))).join('<br>') || '—'}`; };
 $('#new-dm-btn').onclick = async () => { const u = prompt('Nome de usuário para conversar:'); if (!u) return; const target = users.find(x => x.username === u); if (!target) return alert('Usuário não encontrado'); const { dm } = await api('/api/dms', { method: 'POST', body: JSON.stringify({ user_id: target.id }) }); await loadAll(); openChat('dm', dm.id); };
-// ===== Checklist: tarefas para todos =====
-// Admin coloca as tarefas; cada pessoa marca as suas como feitas (admin
-// pode marcar/desmarcar a de qualquer um pelo seletor de usuário) e o
-// usuário pode pedir uma tarefa nova para análise do admin.
+// ===== Checklist: tarefas pessoais =====
+// Cada pessoa manda tarefa pra si mesma e só vê as suas; o admin pode ver
+// a lista de qualquer um pelo seletor e marcar/desmarcar/excluir/adicionar
+// tarefa nela.
 let checklistData = null, checklistViewUserId = null;
-const CL_STATUS = { pending: '⏳ Pendente', approved: '✅ Aprovado', rejected: '❌ Recusado' };
 
 async function loadChecklist() {
   checklistData = await api('/api/checklist');
@@ -1165,6 +1164,11 @@ async function loadChecklist() {
     checklistViewUserId = me.id;
   }
   renderChecklist();
+}
+function clTasksOf(userId) {
+  if (!checklistData) return [];
+  if (checklistData.is_admin) return (checklistData.tasks_by_user || {})[userId] || [];
+  return checklistData.tasks || [];
 }
 function clDoneSet(userId) {
   if (!checklistData) return new Set();
@@ -1176,64 +1180,40 @@ function renderChecklist() {
   if (!box || !checklistData) return;
   const d = checklistData;
   const viewingId = d.is_admin ? checklistViewUserId : me.id;
+  const tasks = clTasksOf(viewingId);
   const done = clDoneSet(viewingId);
   const viewingUser = d.is_admin ? (d.users || []).find(u => u.id === viewingId) : null;
-  const whose = viewingId === me.id ? 'Você fez' : `${esc(viewingUser ? viewingUser.name : '')} fez`;
-  let html = `<p class="cl-count">${whose} ${done.size} de ${d.tasks.length} tarefa${d.tasks.length === 1 ? '' : 's'}</p>`;
+  const viewingOther = viewingId !== me.id;
+  const whose = viewingOther ? `${esc(viewingUser ? viewingUser.name : '')} fez` : 'Você fez';
+  let html = `<p class="cl-count">${whose} ${done.size} de ${tasks.length} tarefa${tasks.length === 1 ? '' : 's'}</p>`;
   if (d.is_admin) {
     html += `<label>Ver checklist de:</label><select id="cl-user-select">${(d.users || []).map(u =>
-      `<option value="${u.id}"${u.id === viewingId ? ' selected' : ''}>${esc(u.name)} (@${esc(u.username)})${u.role === 'admin' ? ' • ADM' : ''} — ${u.done_count}/${d.tasks.length} feitas</option>`).join('')}</select>`;
+      `<option value="${u.id}"${u.id === viewingId ? ' selected' : ''}>${esc(u.name)} (@${esc(u.username)})${u.role === 'admin' ? ' • ADM' : ''} — ${u.done_count}/${u.task_count} feitas</option>`).join('')}</select>`;
   }
-  if (!d.tasks.length) html += '<p class="muted">Nenhuma tarefa ainda.</p>';
-  html += d.tasks.map(t => `
+  if (!tasks.length) html += `<p class="muted">${viewingOther ? 'Nenhuma tarefa na lista dessa pessoa ainda.' : 'Nenhuma tarefa ainda. Adiciona a primeira aqui embaixo.'}</p>`;
+  html += tasks.map(t => `
     <label class="cl-task${done.has(t.id) ? ' done' : ''}">
       <input type="checkbox" data-cl-toggle="${t.id}"${done.has(t.id) ? ' checked' : ''}>
       <span class="cl-body"><span class="cl-title">${esc(t.title)}</span>${t.description ? `<div class="cl-desc">${esc(t.description)}</div>` : ''}</span>
-      ${d.is_admin ? `<button type="button" class="cl-del" data-cl-del="${t.id}" title="Excluir tarefa">🗑️</button>` : ''}
+      <button type="button" class="cl-del" data-cl-del="${t.id}" title="Excluir tarefa">🗑️</button>
     </label>`).join('');
-  if (d.is_admin) {
-    html += `<div class="cl-section cl-form"><h3>➕ Nova tarefa (para todos)</h3>
-      <input id="cl-new-title" placeholder="Título da tarefa" maxlength="200">
-      <textarea id="cl-new-desc" placeholder="Descrição (opcional)" maxlength="1000" rows="2"></textarea>
-      <button type="button" id="cl-new-btn">Adicionar tarefa</button></div>`;
-    html += `<div class="cl-section"><h3>📥 Pedidos de tarefa para análise (${(d.pending_requests || []).length})</h3>`;
-    if (!(d.pending_requests || []).length) html += '<p class="muted">Nenhum pedido aguardando análise.</p>';
-    html += (d.pending_requests || []).map(r => `
-      <div class="cl-req"><span class="cl-title">${esc(r.title)}</span>
-        <div class="cl-desc">Pedido de ${esc(r.user_name || '')} (@${esc(r.username || '')})</div>
-        ${r.description ? `<div class="cl-desc">${esc(r.description)}</div>` : ''}
-        <div class="cl-actions"><button type="button" data-cl-approve="${r.id}">✅ Aprovar</button><button type="button" class="cl-reject" data-cl-reject="${r.id}">❌ Recusar</button></div>
-      </div>`).join('');
-    html += '</div>';
-  }
-  html += `<div class="cl-section cl-form"><h3>🙋 Pedir uma tarefa</h3>
-    <p class="muted" style="font-size:13px;margin:0 0 6px">Manda o pedido e o administrador analisa. Se aprovar, vira tarefa para todo mundo.</p>
-    <input id="cl-req-title" placeholder="Título da tarefa" maxlength="200">
-    <textarea id="cl-req-desc" placeholder="Descrição (opcional)" maxlength="1000" rows="2"></textarea>
-    <button type="button" id="cl-req-btn">Enviar pedido</button></div>`;
-  html += `<div class="cl-section"><h3>📋 Meus pedidos</h3>`;
-  if (!(d.my_requests || []).length) html += '<p class="muted">Você ainda não pediu nenhuma tarefa.</p>';
-  html += (d.my_requests || []).map(r => `
-    <div class="cl-req"><span class="cl-title">${esc(r.title)}</span><span class="cl-status ${esc(r.status)}">${CL_STATUS[r.status] || esc(r.status)}</span>
-      ${r.description ? `<div class="cl-desc">${esc(r.description)}</div>` : ''}
-    </div>`).join('');
-  html += '</div><p id="cl-msg" class="muted"></p>';
+  html += `<div class="cl-section cl-form"><h3>➕ Nova tarefa${viewingOther ? ` para ${esc(viewingUser ? viewingUser.name : '')}` : ''}</h3>
+    <input id="cl-new-title" placeholder="Título da tarefa" maxlength="200">
+    <textarea id="cl-new-desc" placeholder="Descrição (opcional)" maxlength="1000" rows="2"></textarea>
+    <button type="button" id="cl-new-btn">Adicionar tarefa</button></div>`;
   box.innerHTML = html;
 
   const sel = $('#cl-user-select');
   if (sel) sel.onchange = () => { checklistViewUserId = +sel.value; renderChecklist(); };
   box.querySelectorAll('[data-cl-toggle]').forEach(cb => cb.onchange = async () => {
     try {
-      await api(`/api/checklist/tasks/${cb.dataset.clToggle}/toggle`, {
-        method: 'POST',
-        body: JSON.stringify(d.is_admin && viewingId !== me.id ? { userId: viewingId } : {}),
-      });
+      await api(`/api/checklist/tasks/${cb.dataset.clToggle}/toggle`, { method: 'POST', body: '{}' });
       await loadChecklist();
     } catch (err) { alert(err.message); await loadChecklist().catch(() => {}); }
   });
   box.querySelectorAll('[data-cl-del]').forEach(b => b.onclick = async (ev) => {
     ev.preventDefault(); ev.stopPropagation();
-    if (!confirm('Excluir essa tarefa para todo mundo?')) return;
+    if (!confirm(viewingOther ? `Excluir essa tarefa de ${viewingUser ? viewingUser.name : 'outra pessoa'}?` : 'Excluir essa tarefa?')) return;
     try { await api(`/api/checklist/tasks/${b.dataset.clDel}`, { method: 'DELETE' }); await loadChecklist(); }
     catch (err) { alert(err.message); }
   });
@@ -1242,26 +1222,10 @@ function renderChecklist() {
     const title = $('#cl-new-title').value.trim();
     if (!title) return alert('Escreva o título da tarefa');
     try {
-      await api('/api/checklist/tasks', { method: 'POST', body: JSON.stringify({ title, description: $('#cl-new-desc').value.trim() }) });
+      const body = { title, description: $('#cl-new-desc').value.trim() };
+      if (d.is_admin && viewingOther) body.userId = viewingId;
+      await api('/api/checklist/tasks', { method: 'POST', body: JSON.stringify(body) });
       await loadChecklist();
-    } catch (err) { alert(err.message); }
-  };
-  box.querySelectorAll('[data-cl-approve]').forEach(b => b.onclick = async () => {
-    try { await api(`/api/checklist/requests/${b.dataset.clApprove}/approve`, { method: 'POST', body: '{}' }); await loadChecklist(); }
-    catch (err) { alert(err.message); }
-  });
-  box.querySelectorAll('[data-cl-reject]').forEach(b => b.onclick = async () => {
-    try { await api(`/api/checklist/requests/${b.dataset.clReject}/reject`, { method: 'POST', body: '{}' }); await loadChecklist(); }
-    catch (err) { alert(err.message); }
-  });
-  const reqBtn = $('#cl-req-btn');
-  if (reqBtn) reqBtn.onclick = async () => {
-    const title = $('#cl-req-title').value.trim();
-    if (!title) return alert('Escreva o título da tarefa que você quer pedir');
-    try {
-      await api('/api/checklist/requests', { method: 'POST', body: JSON.stringify({ title, description: $('#cl-req-desc').value.trim() }) });
-      await loadChecklist();
-      const m = $('#cl-msg'); if (m) m.textContent = 'Pedido enviado! Aguardando análise do administrador.';
     } catch (err) { alert(err.message); }
   };
 }
