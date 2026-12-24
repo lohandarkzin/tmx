@@ -852,7 +852,7 @@ $('#pf-lock-remove').onclick = async () => {
 };
 async function boot() {
   try {
-    await loadMe(); await checkAppLock(); $('#auth-screen').classList.add('hidden'); $('#app').classList.remove('hidden'); await loadAll(); connectSocket(); setupPWA(); setupFcmPush(); if (channels[0]) openChat('channel', channels[0].id);
+    await loadMe(); await checkAppLock(); $('#auth-screen').classList.add('hidden'); $('#app').classList.remove('hidden'); await loadAll(); connectSocket(); setupPWA(); setupFcmPush(); refreshChecklistBadge(); if (channels[0]) openChat('channel', channels[0].id);
   }
   catch { showAuth(); }
 }
@@ -1153,16 +1153,36 @@ $('#composer').onsubmit = async e => {
 $('#search-btn').onclick = async () => { const q = $('#search-input').value; if (!q) return; const r = await api('/api/search?q=' + encodeURIComponent(q)); $('#search-results').innerHTML = `<b>Usuários:</b> ${r.users.map(u => esc(u.name)).join(', ') || '—'}<br><b>Canais:</b> ${r.channels.map(c => esc(c.name)).join(', ') || '—'}<br><b>Mensagens:</b> ${r.messages.map(m => esc(m.content.slice(0, 60))).join('<br>') || '—'}`; };
 $('#new-dm-btn').onclick = async () => { const u = prompt('Nome de usuário para conversar:'); if (!u) return; const target = users.find(x => x.username === u); if (!target) return alert('Usuário não encontrado'); const { dm } = await api('/api/dms', { method: 'POST', body: JSON.stringify({ user_id: target.id }) }); await loadAll(); openChat('dm', dm.id); };
 // ===== Checklist: tarefas pessoais =====
-// Cada pessoa manda tarefa pra si mesma e só vê as suas; o admin pode ver
-// a lista de qualquer um pelo seletor e marcar/desmarcar/excluir/adicionar
-// tarefa nela.
+// Cada pessoa manda tarefa pra si mesma e só vê as suas. Usuário comum não
+// marca como feita direto: tocar no checkbox pede confirmação do adm
+// (⏳ aguardando) e tocar de novo cancela o pedido; depois de confirmada,
+// só o admin desmarca. O admin confirma/recusa pedidos, marca/desmarca
+// direto e pode ver a lista de qualquer um pelo seletor.
 let checklistData = null, checklistViewUserId = null;
+
+function updateChecklistBadge(count) {
+  const badge = $('#checklist-badge');
+  if (!badge) return;
+  const n = +count || 0;
+  badge.textContent = n > 99 ? '99+' : String(n);
+  badge.classList.toggle('hidden', n <= 0);
+}
+// Badge no botão da barra lateral (só admin): quantos pedidos aguardam
+// confirmação. Busca ao carregar o app e ao fechar o checklist.
+async function refreshChecklistBadge() {
+  if (!me || me.role !== 'admin') { updateChecklistBadge(0); return; }
+  try {
+    const d = await api('/api/checklist');
+    updateChecklistBadge(d.pending_count || 0);
+  } catch { /* sem badge se falhar; abrir o checklist mostra tudo */ }
+}
 
 async function loadChecklist() {
   checklistData = await api('/api/checklist');
   if (!checklistViewUserId || !(checklistData.users || []).some(u => u.id === checklistViewUserId)) {
     checklistViewUserId = me.id;
   }
+  updateChecklistBadge(checklistData.is_admin ? checklistData.pending_count : 0);
   renderChecklist();
 }
 function clTasksOf(userId) {
@@ -1174,6 +1194,11 @@ function clDoneSet(userId) {
   if (!checklistData) return new Set();
   if (checklistData.is_admin) return new Set((checklistData.done_by_user || {})[userId] || []);
   return new Set(checklistData.my_done || []);
+}
+function clPendingSet(userId) {
+  if (!checklistData) return new Set();
+  if (checklistData.is_admin) return new Set((checklistData.pending_by_user || {})[userId] || []);
+  return new Set(checklistData.my_pending || []);
 }
 // Data opcional pra cumprir (due_date YYYY-MM-DD ou null = sem data).
 // Comparação no fuso do aparelho: hoje/amanhã/vencida.
@@ -1195,13 +1220,30 @@ function renderChecklist() {
   const viewingId = d.is_admin ? checklistViewUserId : me.id;
   const tasks = clTasksOf(viewingId);
   const done = clDoneSet(viewingId);
+  const pending = clPendingSet(viewingId);
   const viewingUser = d.is_admin ? (d.users || []).find(u => u.id === viewingId) : null;
   const viewingOther = viewingId !== me.id;
   const whose = viewingOther ? `${esc(viewingUser ? viewingUser.name : '')} fez` : 'Você fez';
-  let html = `<p class="cl-count">${whose} ${done.size} de ${tasks.length} tarefa${tasks.length === 1 ? '' : 's'}</p>`;
+  let html = '';
+  // Admin: pedidos de todo mundo aguardando confirmação, no topo.
+  if (d.is_admin && (d.pending_requests || []).length) {
+    html += `<div class="cl-pending-section"><h3>⏳ Aguardando sua confirmação (${d.pending_requests.length})</h3>` +
+      d.pending_requests.map(r => `
+      <div class="cl-pending-item">
+        <div class="cl-body"><span class="cl-title">${esc(r.title)}</span>
+          <div class="cl-desc">${esc(r.name)} (@${esc(r.username)})</div>
+          ${r.description ? `<div class="cl-desc">${esc(r.description)}</div>` : ''}
+          ${clDueHtml(r, false)}</div>
+        <div class="cl-confirm-actions">
+          <button type="button" data-cl-confirm="${r.task_id}" data-cl-user="${r.user_id}">✅ Confirmar</button>
+          <button type="button" class="cl-reject" data-cl-reject="${r.task_id}" data-cl-user="${r.user_id}">❌ Recusar</button>
+        </div>
+      </div>`).join('') + `</div>`;
+  }
+  html += `<p class="cl-count">${whose} ${done.size} de ${tasks.length} tarefa${tasks.length === 1 ? '' : 's'}${pending.size ? ` <span class="cl-pending-count">⏳ ${pending.size} aguardando confirmação</span>` : ''}</p>`;
   if (d.is_admin) {
     html += `<label>Ver checklist de:</label><select id="cl-user-select">${(d.users || []).map(u =>
-      `<option value="${u.id}"${u.id === viewingId ? ' selected' : ''}>${esc(u.name)} (@${esc(u.username)})${u.role === 'admin' ? ' • ADM' : ''} — ${u.done_count}/${u.task_count} feitas</option>`).join('')}</select>`;
+      `<option value="${u.id}"${u.id === viewingId ? ' selected' : ''}>${esc(u.name)} (@${esc(u.username)})${u.role === 'admin' ? ' • ADM' : ''} — ${u.done_count}/${u.task_count} feitas${u.pending_count ? ` • ⏳ ${u.pending_count} aguardando` : ''}</option>`).join('')}</select>`;
   }
   if (!tasks.length) html += `<p class="muted">${viewingOther ? 'Nenhuma tarefa na lista dessa pessoa ainda.' : 'Nenhuma tarefa ainda. Adiciona a primeira aqui embaixo.'}</p>`;
   // Não feitas primeiro, data mais próxima antes (sem data por último);
@@ -1216,13 +1258,19 @@ function renderChecklist() {
     }
     return a.id - b.id;
   });
-  html += sortedTasks.map(t => `
-    <label class="cl-task${done.has(t.id) ? ' done' : ''}">
-      <input type="checkbox" data-cl-toggle="${t.id}"${done.has(t.id) ? ' checked' : ''}>
-      <span class="cl-body"><span class="cl-title">${esc(t.title)}</span>${t.description ? `<div class="cl-desc">${esc(t.description)}</div>` : ''}${clDueHtml(t, done.has(t.id))}</span>
+  html += sortedTasks.map(t => {
+    const state = done.has(t.id) ? 'done' : (pending.has(t.id) ? 'pending' : 'none');
+    return `
+    <label class="cl-task${state === 'done' ? ' done' : ''}${state === 'pending' ? ' pending' : ''}">
+      <input type="checkbox" data-cl-toggle="${t.id}" data-cl-state="${state}"${state === 'done' ? ' checked' : ''}>
+      <span class="cl-body"><span class="cl-title">${esc(t.title)}</span>${t.description ? `<div class="cl-desc">${esc(t.description)}</div>` : ''}${state === 'pending' ? '<div class="cl-pending-note">⏳ aguardando confirmação do adm</div>' : ''}${clDueHtml(t, state === 'done')}</span>
       <button type="button" class="cl-date-btn" data-cl-date="${t.id}" title="Data pra cumprir">📅</button>
       <button type="button" class="cl-del" data-cl-del="${t.id}" title="Excluir tarefa">🗑️</button>
     </label>
+    ${d.is_admin && state === 'pending' ? `<div class="cl-confirm-actions cl-confirm-inline">
+      <button type="button" data-cl-confirm="${t.id}" data-cl-user="${viewingId}">✅ Confirmar</button>
+      <button type="button" class="cl-reject" data-cl-reject="${t.id}" data-cl-user="${viewingId}">❌ Recusar</button>
+    </div>` : ''}
     <div class="cl-date-edit hidden" data-cl-date-edit="${t.id}">
       <label>Data pra cumprir (opcional)</label>
       <input type="date" data-cl-date-input="${t.id}" value="${esc(t.due_date || '')}">
@@ -1230,7 +1278,8 @@ function renderChecklist() {
         <button type="button" data-cl-date-save="${t.id}">Salvar data</button>
         <button type="button" class="cl-date-clear" data-cl-date-clear="${t.id}">Tirar data</button>
       </div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
   html += `<div class="cl-section cl-form"><h3>➕ Nova tarefa${viewingOther ? ` para ${esc(viewingUser ? viewingUser.name : '')}` : ''}</h3>
     <input id="cl-new-title" placeholder="Título da tarefa" maxlength="200">
     <textarea id="cl-new-desc" placeholder="Descrição (opcional)" maxlength="1000" rows="2"></textarea>
@@ -1241,12 +1290,31 @@ function renderChecklist() {
 
   const sel = $('#cl-user-select');
   if (sel) sel.onchange = () => { checklistViewUserId = +sel.value; renderChecklist(); };
-  box.querySelectorAll('[data-cl-toggle]').forEach(cb => cb.onchange = async () => {
+  box.querySelectorAll('[data-cl-toggle]').forEach(cb => {
+    // Aguardando confirmação: checkbox meio-marcado (nem feito, nem livre).
+    if (cb.dataset.clState === 'pending') cb.indeterminate = true;
+    cb.onchange = async () => {
+      // Confirmada só o adm desmarca: avisa e mantém marcada.
+      if (!d.is_admin && cb.dataset.clState === 'done') {
+        cb.checked = true;
+        alert('Só o administrador pode desmarcar');
+        return;
+      }
+      try {
+        await api(`/api/checklist/tasks/${cb.dataset.clToggle}/toggle`, { method: 'POST', body: '{}' });
+        await loadChecklist();
+      } catch (err) { alert(err.message); await loadChecklist().catch(() => {}); }
+    };
+  });
+  const decide = async (btn, action) => {
     try {
-      await api(`/api/checklist/tasks/${cb.dataset.clToggle}/toggle`, { method: 'POST', body: '{}' });
+      await api(`/api/checklist/tasks/${btn.dataset[action]}/${action === 'clConfirm' ? 'confirm' : 'reject'}`,
+        { method: 'POST', body: JSON.stringify({ userId: +btn.dataset.clUser }) });
       await loadChecklist();
     } catch (err) { alert(err.message); await loadChecklist().catch(() => {}); }
-  });
+  };
+  box.querySelectorAll('[data-cl-confirm]').forEach(b => b.onclick = () => decide(b, 'clConfirm'));
+  box.querySelectorAll('[data-cl-reject]').forEach(b => b.onclick = () => decide(b, 'clReject'));
   box.querySelectorAll('[data-cl-del]').forEach(b => b.onclick = async (ev) => {
     ev.preventDefault(); ev.stopPropagation();
     if (!confirm(viewingOther ? `Excluir essa tarefa de ${viewingUser ? viewingUser.name : 'outra pessoa'}?` : 'Excluir essa tarefa?')) return;
@@ -1295,6 +1363,6 @@ $('#checklist-btn').onclick = async () => {
   try { await loadChecklist(); }
   catch (err) { $('#checklist-content').innerHTML = '<p class="error">' + esc(err.message) + '</p>'; }
 };
-$('#checklist-close').onclick = () => $('#checklist-modal').classList.add('hidden');
+$('#checklist-close').onclick = () => { $('#checklist-modal').classList.add('hidden'); refreshChecklistBadge(); };
 
 boot();

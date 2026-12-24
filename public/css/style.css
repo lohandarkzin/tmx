@@ -99,3 +99,15 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 
 .cl-form button{width:100%;padding:12px;font-size:15px;font-weight:700;margin-top:6px}
 #checklist-content select{font-size:16px;padding:12px}
+#checklist-btn{display:flex;align-items:center;gap:8px;text-align:left}
+.cl-task.pending{border-color:#eab308}
+.cl-pending-note{font-size:13px;color:#eab308;font-weight:700;margin-top:4px}
+.cl-pending-count{color:#eab308;font-size:13px}
+.cl-pending-section{border:1px solid #eab308;border-radius:12px;padding:12px;margin:6px 0 14px}
+.cl-pending-section h3{margin:0 0 8px}
+.cl-pending-item{background:var(--msg);border:1px solid var(--border);border-radius:12px;padding:12px;margin:8px 0}
+.cl-pending-item .cl-title{font-weight:700;overflow-wrap:anywhere}
+.cl-confirm-actions{display:flex;gap:8px;margin-top:10px}
+.cl-confirm-actions button{flex:1;padding:12px;font-size:15px;font-weight:700}
+.cl-confirm-actions .cl-reject{background:var(--bg2);color:var(--text);border:1px solid var(--border)}
+.cl-confirm-inline{margin:-2px 0 8px}

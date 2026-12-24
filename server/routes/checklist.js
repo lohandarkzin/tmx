@@ -4,9 +4,12 @@ const { requireAuth } = require('../auth');
 const { toISO, userColorFor } = require('../utils');
 const router = express.Router();
 
-// Checklist PESSOAL: cada usuário manda tarefa pra si mesmo, só vê as
-// próprias, marca/desmarca e exclui as suas. O admin pode ver a lista de
-// qualquer pessoa e marcar/desmarcar/excluir/adicionar tarefa nela.
+// Checklist PESSOAL: cada usuário manda tarefa pra si mesmo e só vê as
+// próprias. Usuário comum NÃO marca como feita direto: tocar no checkbox
+// pede confirmação (status 'pending') e o admin confirma ('done') ou
+// recusa (volta a não feita). Depois de confirmada, só o admin desmarca.
+// O admin marca/desmarca direto, confirma/recusa pedidos e pode ver e
+// mexer na lista de qualquer pessoa.
 // (A tabela checklist_requests, do antigo pedido para análise, fica no
 // banco sem uso — os endpoints dela foram removidos.)
 
@@ -38,31 +41,50 @@ function parseDueDate(value) {
 }
 function isAdmin(req) { return req.user.role === 'admin'; }
 
-// GET /api/checklist — minhas tarefas + as que EU já fiz. Admin recebe
-// também: usuários com contagem, tarefas e feitos de cada usuário (para o
-// seletor "Ver checklist de:").
+// GET /api/checklist — minhas tarefas, as confirmadas (my_done) e as
+// aguardando confirmação do adm (my_pending). Admin recebe também:
+// usuários com contagem (só confirmadas), tarefas/feitos/pendentes de
+// cada usuário (para o seletor "Ver checklist de:") e a lista de pedidos
+// pendentes de todo mundo (pending_requests) para confirmar/recusar.
 router.get('/', requireAuth, (req, res) => {
   const tasks = db.prepare('SELECT * FROM checklist_tasks WHERE user_id=? ORDER BY id').all(req.user.id).map(publicTask);
-  const myDone = db.prepare('SELECT task_id FROM checklist_done WHERE user_id=?').all(req.user.id).map(r => r.task_id);
-  const out = { tasks, my_done: myDone, is_admin: isAdmin(req) };
+  const mine = db.prepare('SELECT task_id, status FROM checklist_done WHERE user_id=?').all(req.user.id);
+  const myDone = mine.filter(r => r.status === 'done').map(r => r.task_id);
+  const myPending = mine.filter(r => r.status === 'pending').map(r => r.task_id);
+  const out = { tasks, my_done: myDone, my_pending: myPending, is_admin: isAdmin(req) };
   if (out.is_admin) {
     out.users = db.prepare(`SELECT u.id, u.name, u.username, u.color, u.role,
         (SELECT COUNT(*) FROM checklist_tasks t WHERE t.user_id=u.id) AS task_count,
         (SELECT COUNT(*) FROM checklist_done d JOIN checklist_tasks t ON t.id=d.task_id
-          WHERE t.user_id=u.id AND d.user_id=u.id) AS done_count
+          WHERE t.user_id=u.id AND d.user_id=u.id AND d.status='done') AS done_count,
+        (SELECT COUNT(*) FROM checklist_done d JOIN checklist_tasks t ON t.id=d.task_id
+          WHERE t.user_id=u.id AND d.user_id=u.id AND d.status='pending') AS pending_count
       FROM users u ORDER BY u.name COLLATE NOCASE`).all().map(u => ({
       id: u.id, name: u.name, username: u.username, role: u.role,
       color: userColorFor({ id: u.id, color: u.color }),
-      task_count: u.task_count, done_count: u.done_count,
+      task_count: u.task_count, done_count: u.done_count, pending_count: u.pending_count,
     }));
     out.tasks_by_user = {};
     for (const t of db.prepare('SELECT * FROM checklist_tasks WHERE user_id IS NOT NULL ORDER BY id').all()) {
       (out.tasks_by_user[t.user_id] = out.tasks_by_user[t.user_id] || []).push(publicTask(t));
     }
     out.done_by_user = {};
-    for (const r of db.prepare('SELECT task_id, user_id FROM checklist_done').all()) {
-      (out.done_by_user[r.user_id] = out.done_by_user[r.user_id] || []).push(r.task_id);
+    out.pending_by_user = {};
+    for (const r of db.prepare('SELECT task_id, user_id, status FROM checklist_done').all()) {
+      const bucket = r.status === 'pending' ? out.pending_by_user : out.done_by_user;
+      (bucket[r.user_id] = bucket[r.user_id] || []).push(r.task_id);
     }
+    out.pending_requests = db.prepare(`SELECT t.id AS task_id, t.user_id, t.title, t.description,
+        t.due_date, d.done_at AS requested_at, u.name, u.username
+      FROM checklist_done d
+      JOIN checklist_tasks t ON t.id=d.task_id AND t.user_id=d.user_id
+      JOIN users u ON u.id=d.user_id
+      WHERE d.status='pending' ORDER BY d.done_at, t.id`).all().map(r => ({
+      task_id: r.task_id, user_id: r.user_id, name: r.name, username: r.username,
+      title: r.title, description: r.description || '', due_date: r.due_date || null,
+      requested_at: toISO(r.requested_at),
+    }));
+    out.pending_count = out.pending_requests.length;
   }
   res.json(out);
 });
@@ -104,21 +126,87 @@ router.delete('/tasks/:id', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
-// POST /api/checklist/tasks/:id/toggle — marca/desmarca como feita. Dono
-// mexe na própria; admin pode marcar/desmarcar a de qualquer pessoa.
+// POST /api/checklist/tasks/:id/toggle — tocar no checkbox.
+// Usuário comum (só na própria): não feita -> pede confirmação do adm
+// (status 'pending', não conta como feita); aguardando -> cancela o
+// pedido; confirmada -> 403, só o administrador desmarca.
+// Admin (na lista de qualquer um, inclusive a própria): não feita ->
+// marca feita direto; aguardando -> confirma; feita -> desmarca.
 router.post('/tasks/:id/toggle', requireAuth, (req, res) => {
   const task = db.prepare('SELECT * FROM checklist_tasks WHERE id=?').get(+req.params.id);
   if (!task || task.user_id == null) return res.status(404).json({ error: 'Tarefa não encontrada' });
   if (task.user_id !== req.user.id && !isAdmin(req)) {
     return res.status(403).json({ error: 'Você só pode marcar as suas próprias tarefas' });
   }
-  const existing = db.prepare('SELECT task_id FROM checklist_done WHERE task_id=? AND user_id=?').get(task.id, task.user_id);
-  if (existing) {
+  const existing = db.prepare('SELECT status FROM checklist_done WHERE task_id=? AND user_id=?').get(task.id, task.user_id);
+  const reply = (status) => res.json({
+    ok: true, task_id: task.id, user_id: task.user_id,
+    status, done: status === 'done', pending: status === 'pending',
+  });
+  if (isAdmin(req)) {
+    if (!existing) {
+      db.prepare("INSERT INTO checklist_done(task_id,user_id,status,done_by) VALUES(?,?,'done',?)")
+        .run(task.id, task.user_id, req.user.id);
+      if (task.user_id !== req.user.id) logAdmin(req.user.id, 'checklist_task_mark_for', task.title);
+      return reply('done');
+    }
+    if (existing.status === 'pending') {
+      db.prepare("UPDATE checklist_done SET status='done', done_by=?, done_at=datetime('now') WHERE task_id=? AND user_id=?")
+        .run(req.user.id, task.id, task.user_id);
+      if (task.user_id !== req.user.id) logAdmin(req.user.id, 'checklist_task_confirm_for', task.title);
+      return reply('done');
+    }
     db.prepare('DELETE FROM checklist_done WHERE task_id=? AND user_id=?').run(task.id, task.user_id);
-    return res.json({ ok: true, task_id: task.id, user_id: task.user_id, done: false });
+    if (task.user_id !== req.user.id) logAdmin(req.user.id, 'checklist_task_unmark_for', task.title);
+    return reply('none');
   }
-  db.prepare('INSERT INTO checklist_done(task_id,user_id,done_by) VALUES(?,?,?)').run(task.id, task.user_id, req.user.id);
-  res.json({ ok: true, task_id: task.id, user_id: task.user_id, done: true });
+  // Usuário comum na própria tarefa.
+  if (!existing) {
+    db.prepare("INSERT INTO checklist_done(task_id,user_id,status,done_by) VALUES(?,?,'pending',?)")
+      .run(task.id, task.user_id, req.user.id);
+    return reply('pending');
+  }
+  if (existing.status === 'pending') {
+    db.prepare('DELETE FROM checklist_done WHERE task_id=? AND user_id=?').run(task.id, task.user_id);
+    return reply('none');
+  }
+  return res.status(403).json({ error: 'Só o administrador pode desmarcar uma tarefa confirmada' });
+});
+
+// POST /api/checklist/tasks/:id/confirm {userId?} — só admin: confirma o
+// pedido de uma tarefa aguardando (vira feita de verdade). userId é
+// opcional; se vier, precisa ser o dono da tarefa.
+router.post('/tasks/:id/confirm', requireAuth, (req, res) => {
+  if (!isAdmin(req)) return res.status(403).json({ error: 'Só o administrador pode confirmar tarefas' });
+  const task = db.prepare('SELECT * FROM checklist_tasks WHERE id=?').get(+req.params.id);
+  if (!task || task.user_id == null) return res.status(404).json({ error: 'Tarefa não encontrada' });
+  const asked = req.body && req.body.userId != null ? +req.body.userId : null;
+  if (asked != null && asked !== task.user_id) return res.status(400).json({ error: 'Essa tarefa não é dessa pessoa' });
+  const existing = db.prepare('SELECT status FROM checklist_done WHERE task_id=? AND user_id=?').get(task.id, task.user_id);
+  if (!existing || existing.status !== 'pending') {
+    return res.status(409).json({ error: 'Essa tarefa não está aguardando confirmação' });
+  }
+  db.prepare("UPDATE checklist_done SET status='done', done_by=?, done_at=datetime('now') WHERE task_id=? AND user_id=?")
+    .run(req.user.id, task.id, task.user_id);
+  if (task.user_id !== req.user.id) logAdmin(req.user.id, 'checklist_task_confirm_for', task.title);
+  res.json({ ok: true, task_id: task.id, user_id: task.user_id, status: 'done', done: true, pending: false });
+});
+
+// POST /api/checklist/tasks/:id/reject {userId?} — só admin: recusa o
+// pedido; a tarefa volta a não feita e o pedido some.
+router.post('/tasks/:id/reject', requireAuth, (req, res) => {
+  if (!isAdmin(req)) return res.status(403).json({ error: 'Só o administrador pode recusar pedidos' });
+  const task = db.prepare('SELECT * FROM checklist_tasks WHERE id=?').get(+req.params.id);
+  if (!task || task.user_id == null) return res.status(404).json({ error: 'Tarefa não encontrada' });
+  const asked = req.body && req.body.userId != null ? +req.body.userId : null;
+  if (asked != null && asked !== task.user_id) return res.status(400).json({ error: 'Essa tarefa não é dessa pessoa' });
+  const existing = db.prepare('SELECT status FROM checklist_done WHERE task_id=? AND user_id=?').get(task.id, task.user_id);
+  if (!existing || existing.status !== 'pending') {
+    return res.status(409).json({ error: 'Essa tarefa não está aguardando confirmação' });
+  }
+  db.prepare('DELETE FROM checklist_done WHERE task_id=? AND user_id=?').run(task.id, task.user_id);
+  if (task.user_id !== req.user.id) logAdmin(req.user.id, 'checklist_task_reject_for', task.title);
+  res.json({ ok: true, task_id: task.id, user_id: task.user_id, status: 'none', done: false, pending: false });
 });
 
 // PATCH /api/checklist/tasks/:id {dueDate} — coloca/troca/tira a data de

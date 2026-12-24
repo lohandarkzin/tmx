@@ -176,10 +176,11 @@ CREATE TABLE IF NOT EXISTS message_reactions(
   PRIMARY KEY(message_id, reactor_key, emoji)
 );
 CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages(channel_id, created_at);
--- Checklist: tarefas PESSOAIS — cada usuário cria as suas, só vê as suas
--- e marca como feitas; o admin pode ver/marcar/desmarcar/excluir/adicionar
--- na lista de qualquer pessoa. (checklist_requests é da versão anterior,
--- quando havia pedido de tarefa para análise; fica sem uso, sem apagar.)
+-- Checklist: tarefas PESSOAIS — cada usuário cria as suas e só vê as suas.
+-- Usuário comum não marca como feita direto: pede confirmação (pending) e
+-- o admin confirma (done) ou recusa. Admin marca/desmarca direto e pode
+-- ver/mexer na lista de qualquer pessoa. (checklist_requests é da versão
+-- anterior, quando havia pedido de tarefa para análise; fica sem uso.)
 CREATE TABLE IF NOT EXISTS checklist_tasks(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
@@ -192,6 +193,7 @@ CREATE TABLE IF NOT EXISTS checklist_tasks(
 CREATE TABLE IF NOT EXISTS checklist_done(
   task_id INTEGER NOT NULL REFERENCES checklist_tasks(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'done' CHECK(status IN ('done','pending')),
   done_at TEXT NOT NULL DEFAULT (datetime('now')),
   done_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   PRIMARY KEY(task_id, user_id)
@@ -243,6 +245,10 @@ addColumn('users', 'loc_sharing', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('checklist_tasks', 'user_id', 'INTEGER REFERENCES users(id) ON DELETE CASCADE');
 // Data opcional pra cumprir a tarefa (YYYY-MM-DD; NULL = sem data).
 addColumn('checklist_tasks', 'due_date', 'TEXT');
+// Confirmação do admin: 'pending' = usuário pediu pra marcar como feita e
+// aguarda o admin; 'done' = feita de verdade. Marcações antigas ganham
+// 'done' pelo padrão e continuam contando como feitas.
+addColumn('checklist_done', 'status', "TEXT NOT NULL DEFAULT 'done'");
 // Migração do checklist para tarefas pessoais: tarefas antigas eram
 // globais (user_id NULL, iguais para todos). Cada uma vira uma cópia
 // pessoal para cada usuário existente, preservando quem já tinha marcado
