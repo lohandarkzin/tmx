@@ -176,6 +176,33 @@ CREATE TABLE IF NOT EXISTS message_reactions(
   PRIMARY KEY(message_id, reactor_key, emoji)
 );
 CREATE INDEX IF NOT EXISTS idx_messages_channel ON messages(channel_id, created_at);
+-- Checklist: tarefas iguais para todos os usuários (admin cria/exclui),
+-- cada pessoa marca as suas como feitas; usuário pode pedir tarefa nova
+-- para análise do admin (aprovar vira tarefa para todos).
+CREATE TABLE IF NOT EXISTS checklist_tasks(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS checklist_done(
+  task_id INTEGER NOT NULL REFERENCES checklist_tasks(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  done_at TEXT NOT NULL DEFAULT (datetime('now')),
+  done_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY(task_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS checklist_requests(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  reviewed_at TEXT
+);
 CREATE INDEX IF NOT EXISTS idx_messages_dm ON messages(dm_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_messages_user ON messages(user_id);
 CREATE INDEX IF NOT EXISTS idx_logs_created ON admin_logs(created_at);
