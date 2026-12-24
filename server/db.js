@@ -185,6 +185,7 @@ CREATE TABLE IF NOT EXISTS checklist_tasks(
   user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
+  due_date TEXT,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -240,6 +241,8 @@ addColumn('users', 'loc_lng', 'REAL');
 addColumn('users', 'loc_updated_at', 'TEXT');
 addColumn('users', 'loc_sharing', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('checklist_tasks', 'user_id', 'INTEGER REFERENCES users(id) ON DELETE CASCADE');
+// Data opcional pra cumprir a tarefa (YYYY-MM-DD; NULL = sem data).
+addColumn('checklist_tasks', 'due_date', 'TEXT');
 // Migração do checklist para tarefas pessoais: tarefas antigas eram
 // globais (user_id NULL, iguais para todos). Cada uma vira uma cópia
 // pessoal para cada usuário existente, preservando quem já tinha marcado

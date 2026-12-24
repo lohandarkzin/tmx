@@ -19,7 +19,22 @@ function cleanTaskInput(body) {
   return { title, description };
 }
 function publicTask(t) {
-  return { id: t.id, user_id: t.user_id, title: t.title, description: t.description || '', created_at: toISO(t.created_at) };
+  return { id: t.id, user_id: t.user_id, title: t.title, description: t.description || '', due_date: t.due_date || null, created_at: toISO(t.created_at) };
+}
+// Data opcional pra cumprir: null/ausente/vazio = sem data. Se vier,
+// precisa ser YYYY-MM-DD de verdade (ex.: 2026-02-30 não vale).
+// Retorna { ok: true, value: 'YYYY-MM-DD'|null } ou { ok: false }.
+function parseDueDate(value) {
+  if (value == null || value === '') return { ok: true, value: null };
+  if (typeof value !== 'string') return { ok: false };
+  const v = value.trim();
+  if (!v) return { ok: true, value: null };
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  if (!m) return { ok: false };
+  const y = +m[1], mo = +m[2], d = +m[3];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return { ok: false };
+  return { ok: true, value: v };
 }
 function isAdmin(req) { return req.user.role === 'admin'; }
 
@@ -52,12 +67,15 @@ router.get('/', requireAuth, (req, res) => {
   res.json(out);
 });
 
-// POST /api/checklist/tasks {title, description, userId?} — cria tarefa
-// para mim. Admin pode passar userId para criar na lista de outra pessoa;
-// usuário comum tentando criar para outro recebe 403.
+// POST /api/checklist/tasks {title, description, dueDate?, userId?} — cria
+// tarefa para mim (dueDate opcional, YYYY-MM-DD ou null = sem data).
+// Admin pode passar userId para criar na lista de outra pessoa; usuário
+// comum tentando criar para outro recebe 403.
 router.post('/tasks', requireAuth, (req, res) => {
   const { title, description } = cleanTaskInput(req.body);
   if (!title) return res.status(400).json({ error: 'Escreva o título da tarefa' });
+  const due = parseDueDate(req.body && (req.body.dueDate !== undefined ? req.body.dueDate : req.body.due_date));
+  if (!due.ok) return res.status(400).json({ error: 'Data inválida. Use o formato ano-mês-dia ou deixe sem data' });
   let ownerId = req.user.id;
   const asked = req.body && req.body.userId != null ? +req.body.userId : null;
   if (asked != null && asked !== req.user.id) {
@@ -67,8 +85,8 @@ router.post('/tasks', requireAuth, (req, res) => {
     ownerId = target.id;
     logAdmin(req.user.id, 'checklist_task_create_for', `${title} -> ${target.name}`);
   }
-  const info = db.prepare('INSERT INTO checklist_tasks(user_id,title,description,created_by) VALUES(?,?,?,?)')
-    .run(ownerId, title, description, req.user.id);
+  const info = db.prepare('INSERT INTO checklist_tasks(user_id,title,description,due_date,created_by) VALUES(?,?,?,?,?)')
+    .run(ownerId, title, description, due.value, req.user.id);
   const task = db.prepare('SELECT * FROM checklist_tasks WHERE id=?').get(info.lastInsertRowid);
   res.status(201).json({ task: publicTask(task) });
 });
@@ -101,6 +119,26 @@ router.post('/tasks/:id/toggle', requireAuth, (req, res) => {
   }
   db.prepare('INSERT INTO checklist_done(task_id,user_id,done_by) VALUES(?,?,?)').run(task.id, task.user_id, req.user.id);
   res.json({ ok: true, task_id: task.id, user_id: task.user_id, done: true });
+});
+
+// PATCH /api/checklist/tasks/:id {dueDate} — coloca/troca/tira a data de
+// uma tarefa que já existe (dueDate null ou vazio = tirar a data). Dono
+// mexe na própria; admin pode mexer na de qualquer pessoa.
+router.patch('/tasks/:id', requireAuth, (req, res) => {
+  const task = db.prepare('SELECT * FROM checklist_tasks WHERE id=?').get(+req.params.id);
+  if (!task || task.user_id == null) return res.status(404).json({ error: 'Tarefa não encontrada' });
+  if (task.user_id !== req.user.id && !isAdmin(req)) {
+    return res.status(403).json({ error: 'Você só pode mudar a data das suas próprias tarefas' });
+  }
+  if (!req.body || (req.body.dueDate === undefined && req.body.due_date === undefined)) {
+    return res.status(400).json({ error: 'Informe a data (ou null para tirar a data)' });
+  }
+  const due = parseDueDate(req.body.dueDate !== undefined ? req.body.dueDate : req.body.due_date);
+  if (!due.ok) return res.status(400).json({ error: 'Data inválida. Use o formato ano-mês-dia ou deixe sem data' });
+  db.prepare('UPDATE checklist_tasks SET due_date=? WHERE id=?').run(due.value, task.id);
+  if (task.user_id !== req.user.id) logAdmin(req.user.id, 'checklist_task_due_for', `${task.title} -> ${due.value || 'sem data'}`);
+  const updated = db.prepare('SELECT * FROM checklist_tasks WHERE id=?').get(task.id);
+  res.json({ ok: true, task: publicTask(updated) });
 });
 
 module.exports = router;

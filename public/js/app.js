@@ -1175,6 +1175,19 @@ function clDoneSet(userId) {
   if (checklistData.is_admin) return new Set((checklistData.done_by_user || {})[userId] || []);
   return new Set(checklistData.my_done || []);
 }
+// Data opcional pra cumprir (due_date YYYY-MM-DD ou null = sem data).
+// Comparação no fuso do aparelho: hoje/amanhã/vencida.
+function clDueHtml(t, isDone) {
+  if (!t.due_date) return '';
+  const [y, m, d] = t.due_date.split('-').map(Number);
+  const fmt = `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const diff = Math.round((new Date(y, m - 1, d) - today) / 86400000);
+  if (!isDone && diff < 0) return `<div class="cl-due overdue">⚠️ venceu em ${fmt}</div>`;
+  if (diff === 0) return `<div class="cl-due today">📅 hoje</div>`;
+  if (diff === 1) return `<div class="cl-due">📅 amanhã</div>`;
+  return `<div class="cl-due">📅 ${fmt}</div>`;
+}
 function renderChecklist() {
   const box = $('#checklist-content');
   if (!box || !checklistData) return;
@@ -1191,15 +1204,38 @@ function renderChecklist() {
       `<option value="${u.id}"${u.id === viewingId ? ' selected' : ''}>${esc(u.name)} (@${esc(u.username)})${u.role === 'admin' ? ' • ADM' : ''} — ${u.done_count}/${u.task_count} feitas</option>`).join('')}</select>`;
   }
   if (!tasks.length) html += `<p class="muted">${viewingOther ? 'Nenhuma tarefa na lista dessa pessoa ainda.' : 'Nenhuma tarefa ainda. Adiciona a primeira aqui embaixo.'}</p>`;
-  html += tasks.map(t => `
+  // Não feitas primeiro, data mais próxima antes (sem data por último);
+  // feitas por último.
+  const sortedTasks = [...tasks].sort((a, b) => {
+    const dA = done.has(a.id) ? 1 : 0, dB = done.has(b.id) ? 1 : 0;
+    if (dA !== dB) return dA - dB;
+    if (!dA) {
+      if (a.due_date && b.due_date && a.due_date !== b.due_date) return a.due_date < b.due_date ? -1 : 1;
+      if (a.due_date && !b.due_date) return -1;
+      if (!a.due_date && b.due_date) return 1;
+    }
+    return a.id - b.id;
+  });
+  html += sortedTasks.map(t => `
     <label class="cl-task${done.has(t.id) ? ' done' : ''}">
       <input type="checkbox" data-cl-toggle="${t.id}"${done.has(t.id) ? ' checked' : ''}>
-      <span class="cl-body"><span class="cl-title">${esc(t.title)}</span>${t.description ? `<div class="cl-desc">${esc(t.description)}</div>` : ''}</span>
+      <span class="cl-body"><span class="cl-title">${esc(t.title)}</span>${t.description ? `<div class="cl-desc">${esc(t.description)}</div>` : ''}${clDueHtml(t, done.has(t.id))}</span>
+      <button type="button" class="cl-date-btn" data-cl-date="${t.id}" title="Data pra cumprir">📅</button>
       <button type="button" class="cl-del" data-cl-del="${t.id}" title="Excluir tarefa">🗑️</button>
-    </label>`).join('');
+    </label>
+    <div class="cl-date-edit hidden" data-cl-date-edit="${t.id}">
+      <label>Data pra cumprir (opcional)</label>
+      <input type="date" data-cl-date-input="${t.id}" value="${esc(t.due_date || '')}">
+      <div class="cl-date-actions">
+        <button type="button" data-cl-date-save="${t.id}">Salvar data</button>
+        <button type="button" class="cl-date-clear" data-cl-date-clear="${t.id}">Tirar data</button>
+      </div>
+    </div>`).join('');
   html += `<div class="cl-section cl-form"><h3>➕ Nova tarefa${viewingOther ? ` para ${esc(viewingUser ? viewingUser.name : '')}` : ''}</h3>
     <input id="cl-new-title" placeholder="Título da tarefa" maxlength="200">
     <textarea id="cl-new-desc" placeholder="Descrição (opcional)" maxlength="1000" rows="2"></textarea>
+    <label for="cl-new-due">Data pra cumprir (opcional)</label>
+    <input type="date" id="cl-new-due">
     <button type="button" id="cl-new-btn">Adicionar tarefa</button></div>`;
   box.innerHTML = html;
 
@@ -1217,12 +1253,35 @@ function renderChecklist() {
     try { await api(`/api/checklist/tasks/${b.dataset.clDel}`, { method: 'DELETE' }); await loadChecklist(); }
     catch (err) { alert(err.message); }
   });
+  box.querySelectorAll('[data-cl-date]').forEach(b => b.onclick = (ev) => {
+    ev.preventDefault(); ev.stopPropagation();
+    const edit = box.querySelector(`[data-cl-date-edit="${b.dataset.clDate}"]`);
+    if (!edit) return;
+    const opening = edit.classList.contains('hidden');
+    box.querySelectorAll('.cl-date-edit').forEach(e => e.classList.add('hidden'));
+    if (opening) {
+      edit.classList.remove('hidden');
+      const input = edit.querySelector('input[type="date"]');
+      if (input) input.focus();
+    }
+  });
+  const saveDue = async (id, dueDate) => {
+    try {
+      await api(`/api/checklist/tasks/${id}`, { method: 'PATCH', body: JSON.stringify({ dueDate }) });
+      await loadChecklist();
+    } catch (err) { alert(err.message); }
+  };
+  box.querySelectorAll('[data-cl-date-save]').forEach(b => b.onclick = () => {
+    const input = box.querySelector(`[data-cl-date-input="${b.dataset.clDateSave}"]`);
+    saveDue(b.dataset.clDateSave, input && input.value ? input.value : null);
+  });
+  box.querySelectorAll('[data-cl-date-clear]').forEach(b => b.onclick = () => saveDue(b.dataset.clDateClear, null));
   const newBtn = $('#cl-new-btn');
   if (newBtn) newBtn.onclick = async () => {
     const title = $('#cl-new-title').value.trim();
     if (!title) return alert('Escreva o título da tarefa');
     try {
-      const body = { title, description: $('#cl-new-desc').value.trim() };
+      const body = { title, description: $('#cl-new-desc').value.trim(), dueDate: $('#cl-new-due').value || null };
       if (d.is_admin && viewingOther) body.userId = viewingId;
       await api('/api/checklist/tasks', { method: 'POST', body: JSON.stringify(body) });
       await loadChecklist();

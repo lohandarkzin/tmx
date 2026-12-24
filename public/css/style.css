@@ -83,6 +83,17 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 .cl-task.done .cl-title{text-decoration:line-through;opacity:.55}
 .cl-task.done .cl-desc{opacity:.55}
 .cl-del{flex:0 0 auto;background:#dc2626;color:#fff;padding:10px 12px;font-size:14px}
+.cl-due{font-size:13px;color:var(--muted);margin-top:4px}
+.cl-due.today{color:var(--accent2);font-weight:700}
+.cl-due.overdue{color:#f87171;font-weight:700}
+.cl-task.done .cl-due{opacity:.55}
+.cl-date-btn{flex:0 0 auto;background:var(--bg2);color:var(--text);border:1px solid var(--border);padding:10px 12px;font-size:14px}
+.cl-date-edit{background:var(--msg);border:1px solid var(--border);border-radius:12px;padding:12px;margin:-2px 0 8px}
+.cl-date-edit label,.cl-form label{display:block;font-size:13px;color:var(--muted);margin-top:6px}
+.cl-date-edit input[type=date],.cl-form input[type=date]{font-size:16px;padding:12px}
+.cl-date-actions{display:flex;gap:8px;margin-top:6px}
+.cl-date-actions button{flex:1;padding:12px;font-size:15px;font-weight:700}
+.cl-date-actions .cl-date-clear{background:var(--bg2);color:var(--text);border:1px solid var(--border)}
 .cl-section{margin-top:18px;border-top:1px solid var(--border);padding-top:12px}
 .cl-section h3{margin:0 0 8px}
 
