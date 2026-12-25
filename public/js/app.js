@@ -1366,9 +1366,10 @@ $('#checklist-btn').onclick = async () => {
 $('#checklist-close').onclick = () => { $('#checklist-modal').classList.add('hidden'); refreshChecklistBadge(); };
 
 // ===== Ver estresse =====
-// Cada pessoa tem uma porcentagem de estresse controlada só pelos admins.
-// O botão só aparece para admin ou para quem o admin deu permissão; quem
-// não tem permissão não vê o botão nem recebe a porcentagem do servidor.
+// Existe UMA porcentagem de estresse geral, igual para todo mundo,
+// controlada só pelos admins. O botão só aparece para admin ou para quem
+// o admin deu permissão; quem não tem permissão não vê o botão nem
+// recebe a porcentagem do servidor.
 let stressData = null;
 
 // Faixas de nível: 0-25 Calmo, 26-50 Moderado, 51-75 Alto, 76-100 Crítico.
@@ -1406,76 +1407,90 @@ function renderStress() {
       <div class="st-percent" style="color:${lvl.color}">${p}%</div>
       <div class="st-bar"><div class="st-fill" style="width:${p}%;background:${lvl.color}"></div></div>
       <div class="st-level" style="color:${lvl.color}">${lvl.emoji} ${lvl.label}</div>
-      <p class="muted" style="font-size:12px;margin:6px 0 0">Seu nível de estresse agora</p>
+      <p class="muted" style="font-size:12px;margin:6px 0 0">Nível de estresse agora</p>
     </div>`;
   if (d.is_admin) {
     html += `<div class="cl-section"><h3>⚙️ Controlar estresse</h3>
-      <p class="muted" style="font-size:12px;margin:0 0 8px">Marque quem pode usar o botão e ajuste a porcentagem de cada pessoa. Salva na hora que soltar o controle.</p>` +
-      (d.users || []).map(u => {
-        const up = Math.max(0, Math.min(100, +u.percent || 0));
-        const ul = stressLevel(up);
-        return `<div class="st-user">
-          <div class="st-user-head"><span class="st-user-name">${esc(u.name)} <span class="muted">(@${esc(u.username)})${u.role === 'admin' ? ' • ADM' : ''}</span></span>
-          <span class="st-user-pct" data-st-pct="${u.id}" style="color:${ul.color}">${up}%</span></div>
+      <p class="muted" style="font-size:12px;margin:0 0 8px">A porcentagem é uma só, igual para todo mundo. Ajuste aqui e marque quem pode usar o botão. Salva na hora que soltar o controle.</p>
+      <div class="st-user">
+        <div class="st-user-head"><span class="st-user-name">Estresse geral</span>
+        <span class="st-user-pct" data-st-pct style="color:${lvl.color}">${p}%</span></div>
+        <div class="st-controls">
+          <input type="range" min="0" max="100" step="1" value="${p}" data-st-slider aria-label="Porcentagem do estresse geral">
+          <input type="number" min="0" max="100" step="1" value="${p}" data-st-number aria-label="Porcentagem do estresse geral">
+        </div>
+        <div class="st-saved muted" data-st-saved></div>
+      </div>
+      <p class="muted" style="font-size:12px;margin:10px 0 4px">Quem pode usar o botão:</p>` +
+      (d.users || []).map(u => `<div class="st-user">
+          <div class="st-user-head"><span class="st-user-name">${esc(u.name)} <span class="muted">(@${esc(u.username)})${u.role === 'admin' ? ' • ADM' : ''}</span></span></div>
           <label class="st-perm"><input type="checkbox" data-st-perm="${u.id}"${u.canView ? ' checked' : ''}> Pode usar o botão</label>
-          <div class="st-controls">
-            <input type="range" min="0" max="100" step="1" value="${up}" data-st-slider="${u.id}" aria-label="Porcentagem de estresse de ${esc(u.name)}">
-            <input type="number" min="0" max="100" step="1" value="${up}" data-st-number="${u.id}" aria-label="Porcentagem de estresse de ${esc(u.name)}">
-          </div>
           <div class="st-saved muted" data-st-saved="${u.id}"></div>
-        </div>`;
-      }).join('') + `</div>`;
+        </div>`).join('') + `</div>`;
   }
   box.innerHTML = html;
   if (!d.is_admin) return;
 
-  const save = async (userId, body) => {
-    const note = box.querySelector(`[data-st-saved="${userId}"]`);
+  // Porcentagem geral: arrastando, só o número e o mostrador grande
+  // acompanham; soltou (change) ou confirmou o número, salva.
+  const slider = box.querySelector('[data-st-slider]');
+  const number = box.querySelector('[data-st-number]');
+  const pct = box.querySelector('[data-st-pct]');
+  const note = box.querySelector('[data-st-saved]');
+  const preview = v => {
+    const l = stressLevel(v);
+    if (number) number.value = v;
+    if (pct) { pct.textContent = v + '%'; pct.style.color = l.color; }
+    const big = box.querySelector('.st-percent');
+    const fill = box.querySelector('.st-fill');
+    const level = box.querySelector('.st-level');
+    if (big) { big.textContent = v + '%'; big.style.color = l.color; }
+    if (fill) { fill.style.width = v + '%'; fill.style.background = l.color; }
+    if (level) { level.textContent = l.emoji + ' ' + l.label; level.style.color = l.color; }
+    if (note) note.textContent = '';
+  };
+  const savePercent = async v => {
     try {
-      const r = await api(`/api/stress/${userId}`, { method: 'PUT', body: JSON.stringify(body) });
-      // Atualiza os dados locais e o número/cor da linha sem recarregar tudo.
-      const u = (stressData.users || []).find(x => x.id === userId);
-      if (u) { u.percent = r.percent; u.canView = r.canView; }
-      if (userId === me.id) stressData.percent = r.percent;
-      const pct = box.querySelector(`[data-st-pct="${userId}"]`);
-      if (pct) { pct.textContent = r.percent + '%'; pct.style.color = stressLevel(r.percent).color; }
-      const slider = box.querySelector(`[data-st-slider="${userId}"]`);
-      const number = box.querySelector(`[data-st-number="${userId}"]`);
+      const r = await api('/api/stress', { method: 'PUT', body: JSON.stringify({ percent: v }) });
+      stressData.percent = r.percent;
       if (slider) slider.value = r.percent;
-      if (number) number.value = r.percent;
+      preview(r.percent);
       if (note) note.textContent = 'Salvo ✓';
-      // Se o admin mexeu no próprio estresse, o mostrador grande acompanha.
-      if (userId === me.id) renderStress();
     } catch (err) {
-      if (note) note.textContent = '';
       alert(err.message);
       await loadStress().catch(() => {});
     }
   };
-  box.querySelectorAll('[data-st-perm]').forEach(cb => {
-    cb.onchange = () => save(+cb.dataset.stPerm, { canView: cb.checked });
-  });
-  box.querySelectorAll('[data-st-slider]').forEach(sl => {
-    const id = +sl.dataset.stSlider;
-    // Arrastando: só o número acompanha. Soltou (change): salva.
-    sl.oninput = () => {
-      const v = +sl.value;
-      const number = box.querySelector(`[data-st-number="${id}"]`);
-      const pct = box.querySelector(`[data-st-pct="${id}"]`);
-      if (number) number.value = v;
-      if (pct) { pct.textContent = v + '%'; pct.style.color = stressLevel(v).color; }
-      const note = box.querySelector(`[data-st-saved="${id}"]`);
-      if (note) note.textContent = '';
-    };
-    sl.onchange = () => save(id, { percent: +sl.value });
-  });
-  box.querySelectorAll('[data-st-number]').forEach(inp => {
-    inp.onchange = () => {
-      let v = Math.round(+inp.value);
+  if (slider) {
+    slider.oninput = () => preview(+slider.value);
+    slider.onchange = () => savePercent(+slider.value);
+  }
+  if (number) {
+    number.onchange = () => {
+      let v = Math.round(+number.value);
       if (!Number.isFinite(v)) v = 0;
       v = Math.max(0, Math.min(100, v));
-      inp.value = v;
-      save(+inp.dataset.stNumber, { percent: v });
+      number.value = v;
+      if (slider) slider.value = v;
+      savePercent(v);
+    };
+  }
+  // Permissão por pessoa: salva ao tocar no checkbox.
+  box.querySelectorAll('[data-st-perm]').forEach(cb => {
+    cb.onchange = async () => {
+      const userId = +cb.dataset.stPerm;
+      const userNote = box.querySelector(`[data-st-saved="${userId}"]`);
+      try {
+        const r = await api(`/api/stress/${userId}`, { method: 'PUT', body: JSON.stringify({ canView: cb.checked }) });
+        const u = (stressData.users || []).find(x => x.id === userId);
+        if (u) u.canView = r.canView;
+        cb.checked = r.canView;
+        if (userNote) userNote.textContent = 'Salvo ✓';
+      } catch (err) {
+        if (userNote) userNote.textContent = '';
+        alert(err.message);
+        await loadStress().catch(() => {});
+      }
     };
   });
 }

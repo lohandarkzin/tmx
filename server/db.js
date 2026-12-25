@@ -209,9 +209,12 @@ CREATE TABLE IF NOT EXISTS checklist_requests(
   reviewed_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_messages_dm ON messages(dm_id, created_at);
--- Estresse: cada usuário tem uma porcentagem (0-100) controlada só pelos
--- admins, e uma permissão (can_view) para usar o botão "Ver estresse".
--- Sem permissão, a pessoa nem vê o botão e o servidor não entrega o valor.
+-- Estresse: UMA porcentagem geral, igual para todo mundo, controlada só
+-- pelos admins (guardada em settings, chave 'stress_percent'). Aqui fica
+-- só a permissão (can_view) de cada usuário para usar o botão
+-- "Ver estresse". Sem permissão, a pessoa nem vê o botão e o servidor
+-- não entrega o valor. A coluna percent é da versão anterior (estresse
+-- por pessoa) e ficou sem uso, sem apagar dados.
 CREATE TABLE IF NOT EXISTS user_stress(
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   percent INTEGER NOT NULL DEFAULT 0 CHECK(percent BETWEEN 0 AND 100),
