@@ -111,3 +111,18 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{border-bottom:1px
 .cl-confirm-actions button{flex:1;padding:12px;font-size:15px;font-weight:700}
 .cl-confirm-actions .cl-reject{background:var(--bg2);color:var(--text);border:1px solid var(--border)}
 .cl-confirm-inline{margin:-2px 0 8px}
+.st-own{text-align:center;padding:10px 0 4px}
+.st-percent{font-size:64px;font-weight:800;line-height:1}
+.st-bar{height:18px;background:var(--bg2);border:1px solid var(--border);border-radius:999px;overflow:hidden;margin:14px 0 10px}
+.st-fill{height:100%;border-radius:999px;transition:width .3s ease}
+.st-level{font-size:20px;font-weight:700}
+.st-user{background:var(--msg);border:1px solid var(--border);border-radius:12px;padding:12px;margin:8px 0}
+.st-user-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.st-user-name{font-weight:700;overflow-wrap:anywhere}
+.st-user-pct{font-size:20px;font-weight:800;flex:0 0 auto}
+.st-perm{display:flex;align-items:center;gap:10px;margin:10px 0 4px;cursor:pointer;min-height:40px}
+.st-perm input[type=checkbox]{width:26px;height:26px;flex:0 0 auto;accent-color:var(--accent);cursor:pointer}
+.st-controls{display:flex;align-items:center;gap:10px}
+.st-controls input[type=range]{flex:1;min-width:0;height:36px;accent-color:var(--accent);cursor:pointer}
+.st-controls input[type=number]{width:76px;flex:0 0 auto;font-size:16px;padding:10px;text-align:center}
+.st-saved{font-size:12px;min-height:16px;margin-top:2px}

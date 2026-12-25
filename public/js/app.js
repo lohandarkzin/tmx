@@ -852,7 +852,7 @@ $('#pf-lock-remove').onclick = async () => {
 };
 async function boot() {
   try {
-    await loadMe(); await checkAppLock(); $('#auth-screen').classList.add('hidden'); $('#app').classList.remove('hidden'); await loadAll(); connectSocket(); setupPWA(); setupFcmPush(); refreshChecklistBadge(); if (channels[0]) openChat('channel', channels[0].id);
+    await loadMe(); await checkAppLock(); $('#auth-screen').classList.add('hidden'); $('#app').classList.remove('hidden'); await loadAll(); connectSocket(); setupPWA(); setupFcmPush(); refreshChecklistBadge(); refreshStressButton(); if (channels[0]) openChat('channel', channels[0].id);
   }
   catch { showAuth(); }
 }
@@ -1364,5 +1364,128 @@ $('#checklist-btn').onclick = async () => {
   catch (err) { $('#checklist-content').innerHTML = '<p class="error">' + esc(err.message) + '</p>'; }
 };
 $('#checklist-close').onclick = () => { $('#checklist-modal').classList.add('hidden'); refreshChecklistBadge(); };
+
+// ===== Ver estresse =====
+// Cada pessoa tem uma porcentagem de estresse controlada só pelos admins.
+// O botão só aparece para admin ou para quem o admin deu permissão; quem
+// não tem permissão não vê o botão nem recebe a porcentagem do servidor.
+let stressData = null;
+
+// Faixas de nível: 0-25 Calmo, 26-50 Moderado, 51-75 Alto, 76-100 Crítico.
+function stressLevel(p) {
+  if (p <= 25) return { label: 'Calmo', emoji: '😌', color: '#22c55e' };
+  if (p <= 50) return { label: 'Moderado', emoji: '😐', color: '#eab308' };
+  if (p <= 75) return { label: 'Alto', emoji: '😰', color: '#f97316' };
+  return { label: 'Crítico', emoji: '🤯', color: '#ef4444' };
+}
+// Decide a visibilidade do botão após o login (e ao fechar o modal): se a
+// permissão for tirada, o botão some no próximo carregamento/abertura.
+async function refreshStressButton() {
+  const btn = $('#stress-btn');
+  if (!btn || !me) return;
+  try {
+    const d = await api('/api/stress');
+    btn.classList.toggle('hidden', !(d.is_admin || d.canView));
+  } catch { btn.classList.add('hidden'); }
+}
+async function loadStress() {
+  stressData = await api('/api/stress');
+  renderStress();
+}
+function renderStress() {
+  const box = $('#stress-content');
+  if (!box || !stressData) return;
+  const d = stressData;
+  if (!d.is_admin && !d.canView) {
+    box.innerHTML = '<p class="muted">Você não tem permissão para usar este botão. Fale com o administrador.</p>';
+    return;
+  }
+  const p = Math.max(0, Math.min(100, +d.percent || 0));
+  const lvl = stressLevel(p);
+  let html = `<div class="st-own">
+      <div class="st-percent" style="color:${lvl.color}">${p}%</div>
+      <div class="st-bar"><div class="st-fill" style="width:${p}%;background:${lvl.color}"></div></div>
+      <div class="st-level" style="color:${lvl.color}">${lvl.emoji} ${lvl.label}</div>
+      <p class="muted" style="font-size:12px;margin:6px 0 0">Seu nível de estresse agora</p>
+    </div>`;
+  if (d.is_admin) {
+    html += `<div class="cl-section"><h3>⚙️ Controlar estresse</h3>
+      <p class="muted" style="font-size:12px;margin:0 0 8px">Marque quem pode usar o botão e ajuste a porcentagem de cada pessoa. Salva na hora que soltar o controle.</p>` +
+      (d.users || []).map(u => {
+        const up = Math.max(0, Math.min(100, +u.percent || 0));
+        const ul = stressLevel(up);
+        return `<div class="st-user">
+          <div class="st-user-head"><span class="st-user-name">${esc(u.name)} <span class="muted">(@${esc(u.username)})${u.role === 'admin' ? ' • ADM' : ''}</span></span>
+          <span class="st-user-pct" data-st-pct="${u.id}" style="color:${ul.color}">${up}%</span></div>
+          <label class="st-perm"><input type="checkbox" data-st-perm="${u.id}"${u.canView ? ' checked' : ''}> Pode usar o botão</label>
+          <div class="st-controls">
+            <input type="range" min="0" max="100" step="1" value="${up}" data-st-slider="${u.id}" aria-label="Porcentagem de estresse de ${esc(u.name)}">
+            <input type="number" min="0" max="100" step="1" value="${up}" data-st-number="${u.id}" aria-label="Porcentagem de estresse de ${esc(u.name)}">
+          </div>
+          <div class="st-saved muted" data-st-saved="${u.id}"></div>
+        </div>`;
+      }).join('') + `</div>`;
+  }
+  box.innerHTML = html;
+  if (!d.is_admin) return;
+
+  const save = async (userId, body) => {
+    const note = box.querySelector(`[data-st-saved="${userId}"]`);
+    try {
+      const r = await api(`/api/stress/${userId}`, { method: 'PUT', body: JSON.stringify(body) });
+      // Atualiza os dados locais e o número/cor da linha sem recarregar tudo.
+      const u = (stressData.users || []).find(x => x.id === userId);
+      if (u) { u.percent = r.percent; u.canView = r.canView; }
+      if (userId === me.id) stressData.percent = r.percent;
+      const pct = box.querySelector(`[data-st-pct="${userId}"]`);
+      if (pct) { pct.textContent = r.percent + '%'; pct.style.color = stressLevel(r.percent).color; }
+      const slider = box.querySelector(`[data-st-slider="${userId}"]`);
+      const number = box.querySelector(`[data-st-number="${userId}"]`);
+      if (slider) slider.value = r.percent;
+      if (number) number.value = r.percent;
+      if (note) note.textContent = 'Salvo ✓';
+      // Se o admin mexeu no próprio estresse, o mostrador grande acompanha.
+      if (userId === me.id) renderStress();
+    } catch (err) {
+      if (note) note.textContent = '';
+      alert(err.message);
+      await loadStress().catch(() => {});
+    }
+  };
+  box.querySelectorAll('[data-st-perm]').forEach(cb => {
+    cb.onchange = () => save(+cb.dataset.stPerm, { canView: cb.checked });
+  });
+  box.querySelectorAll('[data-st-slider]').forEach(sl => {
+    const id = +sl.dataset.stSlider;
+    // Arrastando: só o número acompanha. Soltou (change): salva.
+    sl.oninput = () => {
+      const v = +sl.value;
+      const number = box.querySelector(`[data-st-number="${id}"]`);
+      const pct = box.querySelector(`[data-st-pct="${id}"]`);
+      if (number) number.value = v;
+      if (pct) { pct.textContent = v + '%'; pct.style.color = stressLevel(v).color; }
+      const note = box.querySelector(`[data-st-saved="${id}"]`);
+      if (note) note.textContent = '';
+    };
+    sl.onchange = () => save(id, { percent: +sl.value });
+  });
+  box.querySelectorAll('[data-st-number]').forEach(inp => {
+    inp.onchange = () => {
+      let v = Math.round(+inp.value);
+      if (!Number.isFinite(v)) v = 0;
+      v = Math.max(0, Math.min(100, v));
+      inp.value = v;
+      save(+inp.dataset.stNumber, { percent: v });
+    };
+  });
+}
+$('#stress-btn').onclick = async () => {
+  $('#sidebar').classList.remove('open');
+  $('#stress-modal').classList.remove('hidden');
+  $('#stress-content').innerHTML = 'Carregando…';
+  try { await loadStress(); }
+  catch (err) { $('#stress-content').innerHTML = '<p class="error">' + esc(err.message) + '</p>'; }
+};
+$('#stress-close').onclick = () => { $('#stress-modal').classList.add('hidden'); refreshStressButton(); };
 
 boot();

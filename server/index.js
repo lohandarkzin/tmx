@@ -71,6 +71,7 @@ app.use('/api/push', require('./routes/push'));
 app.use('/api/alerts', require('./routes/alerts'));
 app.use('/api/location', require('./routes/location'));
 app.use('/api/checklist', require('./routes/checklist'));
+app.use('/api/stress', require('./routes/stress'));
 // Manifesto do PWA com o content-type correto
 app.get('/manifest.webmanifest', (req, res) => {
   res.type('application/manifest+json');
