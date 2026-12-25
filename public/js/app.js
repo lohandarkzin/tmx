@@ -1367,17 +1367,17 @@ $('#checklist-close').onclick = () => { $('#checklist-modal').classList.add('hid
 
 // ===== Ver estresse =====
 // Existe UMA porcentagem de estresse geral, igual para todo mundo,
-// controlada só pelos admins. O botão "😰 Ver estresse" é só do admin
+// controlada só pelos admins. O botão "Ver estresse" é só do admin
 // (onde ele controla a porcentagem); usuário comum não tem botão, só vê
-// a porcentagem na linha "😰 Estresse: X%" da barra lateral.
+// a porcentagem na linha "Estresse: X%" da barra lateral.
 let stressData = null;
 
 // Faixas de nível: 0-25 Calmo, 26-50 Moderado, 51-75 Alto, 76-100 Crítico.
 function stressLevel(p) {
-  if (p <= 25) return { label: 'Calmo', emoji: '😌', color: '#22c55e' };
-  if (p <= 50) return { label: 'Moderado', emoji: '😐', color: '#eab308' };
-  if (p <= 75) return { label: 'Alto', emoji: '😰', color: '#f97316' };
-  return { label: 'Crítico', emoji: '🤯', color: '#ef4444' };
+  if (p <= 25) return { label: 'Calmo', color: '#22c55e' };
+  if (p <= 50) return { label: 'Moderado', color: '#eab308' };
+  if (p <= 75) return { label: 'Alto', color: '#f97316' };
+  return { label: 'Crítico', color: '#ef4444' };
 }
 // Mostra a porcentagem na barra lateral (para todos) com a cor do nível.
 function updateStressLine(p) {
@@ -1413,11 +1413,11 @@ function renderStress() {
   let html = `<div class="st-own">
       <div class="st-percent" style="color:${lvl.color}">${p}%</div>
       <div class="st-bar"><div class="st-fill" style="width:${p}%;background:${lvl.color}"></div></div>
-      <div class="st-level" style="color:${lvl.color}">${lvl.emoji} ${lvl.label}</div>
+      <div class="st-level" style="color:${lvl.color}">${lvl.label}</div>
       <p class="muted" style="font-size:12px;margin:6px 0 0">Nível de estresse agora</p>
     </div>`;
   if (d.is_admin) {
-    html += `<div class="cl-section"><h3>⚙️ Controlar estresse</h3>
+    html += `<div class="cl-section"><h3>Controlar estresse</h3>
       <p class="muted" style="font-size:12px;margin:0 0 8px">A porcentagem é uma só, igual para todo mundo — todos veem na barra lateral. Ajuste aqui; salva na hora que soltar o controle.</p>
       <div class="st-user">
         <div class="st-user-head"><span class="st-user-name">Estresse geral</span>
@@ -1447,7 +1447,7 @@ function renderStress() {
     const level = box.querySelector('.st-level');
     if (big) { big.textContent = v + '%'; big.style.color = l.color; }
     if (fill) { fill.style.width = v + '%'; fill.style.background = l.color; }
-    if (level) { level.textContent = l.emoji + ' ' + l.label; level.style.color = l.color; }
+    if (level) { level.textContent = l.label; level.style.color = l.color; }
     if (note) note.textContent = '';
   };
   const savePercent = async v => {
