@@ -852,7 +852,7 @@ $('#pf-lock-remove').onclick = async () => {
 };
 async function boot() {
   try {
-    await loadMe(); await checkAppLock(); $('#auth-screen').classList.add('hidden'); $('#app').classList.remove('hidden'); await loadAll(); connectSocket(); setupPWA(); setupFcmPush(); refreshChecklistBadge(); refreshStressButton(); if (channels[0]) openChat('channel', channels[0].id);
+    await loadMe(); await checkAppLock(); $('#auth-screen').classList.add('hidden'); $('#app').classList.remove('hidden'); await loadAll(); connectSocket(); setupPWA(); setupFcmPush(); refreshChecklistBadge(); refreshStress(); if (channels[0]) openChat('channel', channels[0].id);
   }
   catch { showAuth(); }
 }
@@ -1367,9 +1367,9 @@ $('#checklist-close').onclick = () => { $('#checklist-modal').classList.add('hid
 
 // ===== Ver estresse =====
 // Existe UMA porcentagem de estresse geral, igual para todo mundo,
-// controlada só pelos admins. O botão só aparece para admin ou para quem
-// o admin deu permissão; quem não tem permissão não vê o botão nem
-// recebe a porcentagem do servidor.
+// controlada só pelos admins. O botão "😰 Ver estresse" é só do admin
+// (onde ele controla a porcentagem); usuário comum não tem botão, só vê
+// a porcentagem na linha "😰 Estresse: X%" da barra lateral.
 let stressData = null;
 
 // Faixas de nível: 0-25 Calmo, 26-50 Moderado, 51-75 Alto, 76-100 Crítico.
@@ -1379,15 +1379,26 @@ function stressLevel(p) {
   if (p <= 75) return { label: 'Alto', emoji: '😰', color: '#f97316' };
   return { label: 'Crítico', emoji: '🤯', color: '#ef4444' };
 }
-// Decide a visibilidade do botão após o login (e ao fechar o modal): se a
-// permissão for tirada, o botão some no próximo carregamento/abertura.
-async function refreshStressButton() {
+// Mostra a porcentagem na barra lateral (para todos) com a cor do nível.
+function updateStressLine(p) {
+  const line = $('#stress-line');
+  const pctEl = $('#stress-line-pct');
+  if (!line || !pctEl) return;
+  const v = Math.max(0, Math.min(100, +p || 0));
+  pctEl.textContent = v + '%';
+  pctEl.style.color = stressLevel(v).color;
+  line.classList.remove('hidden');
+}
+// Botão só do admin; a linha com a porcentagem aparece para todo mundo.
+// Chamado após o login e ao fechar o modal (admin acabou de ajustar).
+async function refreshStress() {
   const btn = $('#stress-btn');
-  if (!btn || !me) return;
+  if (!me) return;
+  if (btn) btn.classList.toggle('hidden', me.role !== 'admin');
   try {
     const d = await api('/api/stress');
-    btn.classList.toggle('hidden', !(d.is_admin || d.canView));
-  } catch { btn.classList.add('hidden'); }
+    updateStressLine(d.percent);
+  } catch { $('#stress-line')?.classList.add('hidden'); }
 }
 async function loadStress() {
   stressData = await api('/api/stress');
@@ -1397,10 +1408,6 @@ function renderStress() {
   const box = $('#stress-content');
   if (!box || !stressData) return;
   const d = stressData;
-  if (!d.is_admin && !d.canView) {
-    box.innerHTML = '<p class="muted">Você não tem permissão para usar este botão. Fale com o administrador.</p>';
-    return;
-  }
   const p = Math.max(0, Math.min(100, +d.percent || 0));
   const lvl = stressLevel(p);
   let html = `<div class="st-own">
@@ -1411,7 +1418,7 @@ function renderStress() {
     </div>`;
   if (d.is_admin) {
     html += `<div class="cl-section"><h3>⚙️ Controlar estresse</h3>
-      <p class="muted" style="font-size:12px;margin:0 0 8px">A porcentagem é uma só, igual para todo mundo. Ajuste aqui e marque quem pode usar o botão. Salva na hora que soltar o controle.</p>
+      <p class="muted" style="font-size:12px;margin:0 0 8px">A porcentagem é uma só, igual para todo mundo — todos veem na barra lateral. Ajuste aqui; salva na hora que soltar o controle.</p>
       <div class="st-user">
         <div class="st-user-head"><span class="st-user-name">Estresse geral</span>
         <span class="st-user-pct" data-st-pct style="color:${lvl.color}">${p}%</span></div>
@@ -1420,13 +1427,7 @@ function renderStress() {
           <input type="number" min="0" max="100" step="1" value="${p}" data-st-number aria-label="Porcentagem do estresse geral">
         </div>
         <div class="st-saved muted" data-st-saved></div>
-      </div>
-      <p class="muted" style="font-size:12px;margin:10px 0 4px">Quem pode usar o botão:</p>` +
-      (d.users || []).map(u => `<div class="st-user">
-          <div class="st-user-head"><span class="st-user-name">${esc(u.name)} <span class="muted">(@${esc(u.username)})${u.role === 'admin' ? ' • ADM' : ''}</span></span></div>
-          <label class="st-perm"><input type="checkbox" data-st-perm="${u.id}"${u.canView ? ' checked' : ''}> Pode usar o botão</label>
-          <div class="st-saved muted" data-st-saved="${u.id}"></div>
-        </div>`).join('') + `</div>`;
+      </div></div>`;
   }
   box.innerHTML = html;
   if (!d.is_admin) return;
@@ -1455,6 +1456,7 @@ function renderStress() {
       stressData.percent = r.percent;
       if (slider) slider.value = r.percent;
       preview(r.percent);
+      updateStressLine(r.percent);
       if (note) note.textContent = 'Salvo ✓';
     } catch (err) {
       alert(err.message);
@@ -1475,32 +1477,15 @@ function renderStress() {
       savePercent(v);
     };
   }
-  // Permissão por pessoa: salva ao tocar no checkbox.
-  box.querySelectorAll('[data-st-perm]').forEach(cb => {
-    cb.onchange = async () => {
-      const userId = +cb.dataset.stPerm;
-      const userNote = box.querySelector(`[data-st-saved="${userId}"]`);
-      try {
-        const r = await api(`/api/stress/${userId}`, { method: 'PUT', body: JSON.stringify({ canView: cb.checked }) });
-        const u = (stressData.users || []).find(x => x.id === userId);
-        if (u) u.canView = r.canView;
-        cb.checked = r.canView;
-        if (userNote) userNote.textContent = 'Salvo ✓';
-      } catch (err) {
-        if (userNote) userNote.textContent = '';
-        alert(err.message);
-        await loadStress().catch(() => {});
-      }
-    };
-  });
 }
 $('#stress-btn').onclick = async () => {
+  if (!me || me.role !== 'admin') return; // botão é só do admin
   $('#sidebar').classList.remove('open');
   $('#stress-modal').classList.remove('hidden');
   $('#stress-content').innerHTML = 'Carregando…';
   try { await loadStress(); }
   catch (err) { $('#stress-content').innerHTML = '<p class="error">' + esc(err.message) + '</p>'; }
 };
-$('#stress-close').onclick = () => { $('#stress-modal').classList.add('hidden'); refreshStressButton(); };
+$('#stress-close').onclick = () => { $('#stress-modal').classList.add('hidden'); refreshStress(); };
 
 boot();
