@@ -30,6 +30,16 @@ function initSocket(server) {
       if (dm_id) socket.leave('dm:' + dm_id);
     });
     socket.on('heartbeat', () => { db.prepare("UPDATE users SET last_seen=datetime('now') WHERE id=?").run(uid); });
+    // Preview do estresse geral: enquanto o admin arrasta o slider, os
+    // outros já veem o valor mudando ao vivo, sem gravar no banco (o
+    // valor final é gravado no PUT /api/stress, que emite stress_update).
+    // Só admin pode mandar preview; percentual inválido é ignorado.
+    socket.on('stress_preview', (data) => {
+      if (socket.user?.role !== 'admin') return;
+      const percent = data?.percent;
+      if (typeof percent !== 'number' || !Number.isInteger(percent) || percent < 0 || percent > 100) return;
+      socket.broadcast.emit('stress_update', { percent, preview: true });
+    });
     socket.on('away', () => { awaySince.set(uid, new Date().toISOString().slice(0, 19).replace('T', ' ')); });
     socket.on('back', () => { awaySince.delete(uid); });
     socket.on('disconnect', () => {
@@ -113,6 +123,12 @@ function initSocket(server) {
       id: msg.id, lat: msg.lat, lng: msg.lng,
       location_updated_at: msg.location_updated_at, location_ends_at: msg.location_ends_at,
     });
+  };
+  // Estresse geral salvo pelo admin: avisa todo mundo na hora, para a
+  // linha "Estresse: X%" da barra lateral atualizar sem recarregar.
+  global.__tmxEmitStress = (percent) => {
+    if (!io) return;
+    io.emit('stress_update', { percent });
   };
   return io;
 }

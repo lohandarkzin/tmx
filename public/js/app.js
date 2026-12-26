@@ -605,6 +605,9 @@ function connectSocket() {
     card.querySelector('.loc-map').href = `https://www.google.com/maps?q=${d.lat},${d.lng}`;
     if (ended) card.querySelector('[data-loc-stop]')?.remove();
   });
+  // Estresse geral mudou (admin salvou ou está arrastando o slider):
+  // atualiza a linha da barra lateral na hora, sem recarregar.
+  socket.on('stress_update', d => applyStressUpdate(d));
   setInterval(() => socket.emit('heartbeat'), 30000);
   // Segurança: busca rápida a cada 5s pelas mensagens novas da conversa aberta,
   // para elas aparecerem sozinhas mesmo se o socket cair ou falhar.
@@ -1369,8 +1372,12 @@ $('#checklist-close').onclick = () => { $('#checklist-modal').classList.add('hid
 // Existe UMA porcentagem de estresse geral, igual para todo mundo,
 // controlada só pelos admins. O botão "Ver estresse" é só do admin
 // (onde ele controla a porcentagem); usuário comum não tem botão, só vê
-// a porcentagem na linha "Estresse: X%" da barra lateral.
+// a porcentagem na linha "Estresse: X%" da barra lateral. Tempo real:
+// admin salvando (ou arrastando o slider) atualiza a linha de todo
+// mundo na hora, via evento stress_update do socket.
 let stressData = null;
+let stressDragging = false; // estou arrastando o slider neste aparelho
+let stressPreviewUnsaved = false; // mandei preview e ainda não salvei
 
 // Faixas de nível: 0-25 Calmo, 26-50 Moderado, 51-75 Alto, 76-100 Crítico.
 function stressLevel(p) {
@@ -1388,6 +1395,59 @@ function updateStressLine(p) {
   pctEl.textContent = v + '%';
   pctEl.style.color = stressLevel(v).color;
   line.classList.remove('hidden');
+}
+// Atualiza o mostrador grande/barra/nível do modal (se ele estiver aberto).
+function updateStressDisplay(box, v) {
+  if (!box) return;
+  const l = stressLevel(v);
+  const big = box.querySelector('.st-percent');
+  const fill = box.querySelector('.st-fill');
+  const level = box.querySelector('.st-level');
+  if (big) { big.textContent = v + '%'; big.style.color = l.color; }
+  if (fill) { fill.style.width = v + '%'; fill.style.background = l.color; }
+  if (level) { level.textContent = l.label; level.style.color = l.color; }
+}
+// Chegou stress_update do servidor: admin salvou um valor novo ou está
+// arrastando o slider em outro aparelho (preview). Atualiza a linha da
+// barra lateral e, se o modal estiver aberto aqui, o mostrador também —
+// sem atrapalhar se sou eu que estou arrastando neste aparelho.
+function applyStressUpdate(d) {
+  const v = d?.percent;
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > 100) return;
+  if (stressDragging) return; // meu arrasto manda na minha tela
+  updateStressLine(v);
+  if (!d.preview && stressData) stressData.percent = v; // valor gravado
+  const modal = $('#stress-modal');
+  if (!modal || modal.classList.contains('hidden')) return;
+  const box = $('#stress-content');
+  updateStressDisplay(box, v);
+  const slider = box?.querySelector('[data-st-slider]');
+  const number = box?.querySelector('[data-st-number]');
+  const pct = box?.querySelector('[data-st-pct]');
+  if (slider) slider.value = v;
+  if (number && document.activeElement !== number) number.value = v;
+  if (pct) { pct.textContent = v + '%'; pct.style.color = stressLevel(v).color; }
+}
+// Enquanto arrasto o slider, mando o preview pros outros verem ao vivo
+// (sem gravar; o servidor só aceita de admin). No máximo a cada 120ms.
+let stressPreviewLast = 0, stressPreviewTimer = null, stressPreviewPending = null;
+function emitStressPreview(v) {
+  if (!socket || !me || me.role !== 'admin') return;
+  stressPreviewUnsaved = true;
+  const send = val => { stressPreviewLast = Date.now(); try { socket.emit('stress_preview', { percent: val }); } catch {} };
+  const wait = 120 - (Date.now() - stressPreviewLast);
+  if (wait <= 0) { send(v); return; }
+  stressPreviewPending = v;
+  if (!stressPreviewTimer) {
+    stressPreviewTimer = setTimeout(() => {
+      stressPreviewTimer = null;
+      if (stressPreviewPending != null) { const val = stressPreviewPending; stressPreviewPending = null; send(val); }
+    }, wait);
+  }
+}
+function cancelStressPreviewTimer() {
+  if (stressPreviewTimer) { clearTimeout(stressPreviewTimer); stressPreviewTimer = null; }
+  stressPreviewPending = null;
 }
 // Botão só do admin; a linha com a porcentagem aparece para todo mundo.
 // Chamado após o login e ao fechar o modal (admin acabou de ajustar).
@@ -1418,7 +1478,7 @@ function renderStress() {
     </div>`;
   if (d.is_admin) {
     html += `<div class="cl-section"><h3>Controlar estresse</h3>
-      <p class="muted" style="font-size:12px;margin:0 0 8px">A porcentagem é uma só, igual para todo mundo — todos veem na barra lateral. Ajuste aqui; salva na hora que soltar o controle.</p>
+      <p class="muted" style="font-size:12px;margin:0 0 8px">A porcentagem é uma só, igual para todo mundo — todos veem na barra lateral, atualizando ao vivo enquanto você arrasta. Salva de verdade na hora que soltar o controle.</p>
       <div class="st-user">
         <div class="st-user-head"><span class="st-user-name">Estresse geral</span>
         <span class="st-user-pct" data-st-pct style="color:${lvl.color}">${p}%</span></div>
@@ -1432,8 +1492,9 @@ function renderStress() {
   box.innerHTML = html;
   if (!d.is_admin) return;
 
-  // Porcentagem geral: arrastando, só o número e o mostrador grande
-  // acompanham; soltou (change) ou confirmou o número, salva.
+  // Porcentagem geral: arrastando, o número, o mostrador grande, a linha
+  // da barra lateral e a tela dos outros (preview ao vivo) acompanham;
+  // soltou (change) ou confirmou o número, salva de verdade.
   const slider = box.querySelector('[data-st-slider]');
   const number = box.querySelector('[data-st-number]');
   const pct = box.querySelector('[data-st-pct]');
@@ -1442,18 +1503,16 @@ function renderStress() {
     const l = stressLevel(v);
     if (number) number.value = v;
     if (pct) { pct.textContent = v + '%'; pct.style.color = l.color; }
-    const big = box.querySelector('.st-percent');
-    const fill = box.querySelector('.st-fill');
-    const level = box.querySelector('.st-level');
-    if (big) { big.textContent = v + '%'; big.style.color = l.color; }
-    if (fill) { fill.style.width = v + '%'; fill.style.background = l.color; }
-    if (level) { level.textContent = l.label; level.style.color = l.color; }
+    updateStressDisplay(box, v);
+    updateStressLine(v);
     if (note) note.textContent = '';
   };
   const savePercent = async v => {
+    cancelStressPreviewTimer();
     try {
       const r = await api('/api/stress', { method: 'PUT', body: JSON.stringify({ percent: v }) });
       stressData.percent = r.percent;
+      stressPreviewUnsaved = false;
       if (slider) slider.value = r.percent;
       preview(r.percent);
       updateStressLine(r.percent);
@@ -1461,11 +1520,14 @@ function renderStress() {
     } catch (err) {
       alert(err.message);
       await loadStress().catch(() => {});
+      // Corrige o preview que os outros viram, voltando ao valor gravado.
+      if (stressData) { emitStressPreview(stressData.percent); stressPreviewUnsaved = false; updateStressLine(stressData.percent); }
     }
   };
   if (slider) {
-    slider.oninput = () => preview(+slider.value);
-    slider.onchange = () => savePercent(+slider.value);
+    slider.oninput = () => { stressDragging = true; preview(+slider.value); emitStressPreview(+slider.value); };
+    slider.onchange = () => { stressDragging = false; savePercent(+slider.value); };
+    slider.onpointerup = slider.onpointercancel = slider.onblur = () => { stressDragging = false; };
   }
   if (number) {
     number.onchange = () => {
@@ -1486,6 +1548,17 @@ $('#stress-btn').onclick = async () => {
   try { await loadStress(); }
   catch (err) { $('#stress-content').innerHTML = '<p class="error">' + esc(err.message) + '</p>'; }
 };
-$('#stress-close').onclick = () => { $('#stress-modal').classList.add('hidden'); refreshStress(); };
+$('#stress-close').onclick = () => {
+  $('#stress-modal').classList.add('hidden');
+  stressDragging = false;
+  cancelStressPreviewTimer();
+  // Fechei sem salvar depois de arrastar: os outros viram o preview, então
+  // reemito o valor gravado para a tela de todo mundo voltar a ele.
+  if (stressPreviewUnsaved && stressData && socket) {
+    try { socket.emit('stress_preview', { percent: stressData.percent }); } catch {}
+  }
+  stressPreviewUnsaved = false;
+  refreshStress();
+};
 
 boot();

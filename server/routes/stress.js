@@ -33,6 +33,8 @@ router.put('/', requireAuth, requireAdmin, (req, res) => {
   }
   setSetting('stress_percent', body.percent);
   logAdmin(req.user.id, 'stress_update', `estresse geral: ${body.percent}%`);
+  // Avisa todos os clientes conectados na hora (tempo real).
+  if (global.__tmxEmitStress) global.__tmxEmitStress(body.percent);
   res.json({ ok: true, percent: body.percent });
 });
 
